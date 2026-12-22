@@ -1,14 +1,15 @@
-use rtrb::{Consumer, Producer};
+use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::effects::Effects;
 use crate::kit::Kit;
 use crate::master::Master;
 use crate::messages::{Command, Hit, Report};
 use crate::mixer::{Mixer, Silencing};
+use crate::project::Project;
 use crate::send_effects::SendEffects;
 use crate::sequencer::Sequencer;
 use crate::voices::Voices;
-use crate::{CLOSED_HAT, DEFAULT_TEMPO, OPEN_HAT, TRACKS};
+use crate::{CLOSED_HAT, OPEN_HAT, TRACKS};
 
 /// The audio callback's half of the core. Nothing here may allocate, lock or
 /// touch files.
@@ -38,18 +39,52 @@ impl Renderer {
         commands: Consumer<Command>,
         reports: Producer<Report>,
     ) -> Self {
+        Self::with_project(sample_rate, seed, Project::default(), commands, reports)
+    }
+
+    /// Renders a project without a controller. All settings are in place from
+    /// the first frame on, instead of moving there.
+    pub(crate) fn alone(sample_rate: f64, seed: u64, project: Project) -> Self {
+        // Nobody sends commands, and reports to nobody are dropped.
+        let (_, commands) = RingBuffer::new(1);
+        let (reports, _) = RingBuffer::new(1);
+        Self::with_project(sample_rate, seed, project, commands, reports)
+    }
+
+    fn with_project(
+        sample_rate: f64,
+        seed: u64,
+        project: Project,
+        commands: Consumer<Command>,
+        reports: Producer<Report>,
+    ) -> Self {
+        // Taken apart so that a new field can't be forgotten here.
+        let Project {
+            tempo,
+            swing,
+            patterns,
+            kit,
+            silencing,
+            effects,
+        } = project;
+        let mut sequencer = Sequencer::new(sample_rate, seed);
+        sequencer.set_tempo(tempo, 0);
+        sequencer.set_swing(swing);
+        for (pattern, to) in patterns.into_iter().enumerate() {
+            sequencer.set_pattern(pattern, to);
+        }
         Self {
             sample_rate,
             commands,
             reports,
-            sequencer: Sequencer::new(sample_rate, seed),
-            kit: Kit::default(),
-            silencing: Silencing::default(),
-            effects: Effects::default(),
-            voices: Voices::new(sample_rate, &Kit::default()),
-            mixer: Mixer::new(sample_rate, &Kit::default(), &Silencing::default()),
-            send_effects: SendEffects::new(sample_rate, &Effects::default(), DEFAULT_TEMPO),
-            master: Master::new(sample_rate, &Effects::default()),
+            sequencer,
+            kit,
+            silencing,
+            effects,
+            voices: Voices::new(sample_rate, &kit),
+            mixer: Mixer::new(sample_rate, &kit, &silencing),
+            send_effects: SendEffects::new(sample_rate, &effects, tempo),
+            master: Master::new(sample_rate, &effects),
             frame: 0,
             run: 0,
             project: 0,
@@ -77,25 +112,59 @@ impl Renderer {
         self.take_commands();
         self.report_next_step();
         for (left, right) in left.iter_mut().zip(right) {
-            while self.sequencer.is_playing() && self.sequencer.next_tick_frame() <= self.frame {
-                self.advance();
-            }
-            let tracks = self.mixer.next_frame(self.voices.next_samples());
-            let returned = self.send_effects.next_frame(&tracks);
-            let mix = [0, 1].map(|side| {
-                let tracks = tracks.iter().map(|track| track[side]);
-                tracks.sum::<f64>() + returned[side]
-            });
-            [*left, *right] = self.master.next_frame(mix);
-            self.frame += 1;
+            let tracks = self.next_tracks();
+            [*left, *right] = self.mix(&tracks);
         }
+    }
+
+    /// The next frame of each track, after level and pan.
+    pub(crate) fn next_tracks(&mut self) -> [[f64; 2]; TRACKS] {
+        while self.sequencer.is_playing() && self.sequencer.next_tick_frame() <= self.frame {
+            self.advance();
+        }
+        self.frame += 1;
+        self.mixer.next_frame(self.voices.next_samples())
+    }
+
+    /// Takes a frame of each track through the effects to the final output.
+    pub(crate) fn mix(&mut self, tracks: &[[f64; 2]; TRACKS]) -> [f64; 2] {
+        let returned = self.send_effects.next_frame(tracks);
+        let mix = [0, 1].map(|side| {
+            let tracks = tracks.iter().map(|track| track[side]);
+            tracks.sum::<f64>() + returned[side]
+        });
+        self.master.next_frame(mix)
+    }
+
+    /// Plays a pattern from its start.
+    pub(crate) fn play(&mut self, pattern: usize) {
+        self.sequencer.play(pattern, self.frame);
+    }
+
+    pub(crate) fn stop(&mut self) {
+        self.sequencer.stop();
+    }
+
+    /// The frame at which this many bars have been played, if that is asked
+    /// before the first one.
+    pub(crate) fn end_of_bar(&self, bars: u32) -> u64 {
+        self.sequencer.bar_frame(bars)
+    }
+
+    /// Whether a track's voice still sounds.
+    pub(crate) fn is_track_ringing(&self, track: usize) -> bool {
+        self.voices.is_ringing(track)
+    }
+
+    pub(crate) fn are_effects_ringing(&self) -> bool {
+        self.send_effects.is_ringing()
     }
 
     /// Whether a voice, the reverb or the delay still sounds. If not, nothing
     /// enters the master until the next hit. Drive's filters may take a few
     /// milliseconds more to settle.
     pub fn is_ringing(&self) -> bool {
-        (0..TRACKS).any(|track| self.voices.is_ringing(track)) || self.send_effects.is_ringing()
+        (0..TRACKS).any(|track| self.is_track_ringing(track)) || self.are_effects_ringing()
     }
 
     fn take_commands(&mut self) {

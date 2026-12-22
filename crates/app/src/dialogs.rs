@@ -3,7 +3,10 @@
 
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{self, Poll, Wake, Waker};
 
+use eframe::egui;
 use rfd::AsyncFileDialog;
 
 const EXTENSION: &str = "runpukone";
@@ -21,6 +24,29 @@ pub fn file_to_save(frame: &eframe::Frame, name: &str) -> Choice {
     let name = format!("{name}.{EXTENSION}");
     let choice = dialog(frame).set_file_name(name).save_file();
     Box::pin(async { Some(choice.await?.path().to_owned()) })
+}
+
+/// Asks for a folder to put exported files in. A new one can be made there.
+pub fn folder_for_export(frame: &eframe::Frame) -> Choice {
+    let dialog = AsyncFileDialog::new().set_parent(frame);
+    let choice = dialog.set_title("Export").pick_folder();
+    Box::pin(async { Some(choice.await?.path().to_owned()) })
+}
+
+/// Looks whether a dialog has been answered. If not, the interface is drawn
+/// again when it has.
+pub fn poll(choice: &mut Choice, ctx: &egui::Context) -> Poll<Option<PathBuf>> {
+    let waker = Waker::from(Arc::new(Repaint(ctx.clone())));
+    let mut task = task::Context::from_waker(&waker);
+    choice.as_mut().poll(&mut task)
+}
+
+struct Repaint(egui::Context);
+
+impl Wake for Repaint {
+    fn wake(self: Arc<Self>) {
+        self.0.request_repaint();
+    }
 }
 
 fn dialog(frame: &eframe::Frame) -> AsyncFileDialog {

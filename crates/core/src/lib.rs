@@ -9,6 +9,7 @@ mod controller;
 mod demo;
 mod drive;
 mod effects;
+mod export;
 mod glide;
 mod history;
 mod kit;
@@ -24,12 +25,14 @@ mod renderer;
 mod send_effects;
 mod sequencer;
 mod voices;
+mod wav;
 
 pub use autosave::Autosave;
 pub use controller::{Action, Controller, State};
 pub use effects::{
     DRIVE_RANGE, Delay, EFFECT_RANGE, Effects, FEEDBACK_RANGE, NoteLength, Reverb, Sends,
 };
+pub use export::{Export, ExportError, ExportSettings, Exported, WhichFiles};
 pub use kit::{Kit, Knob};
 pub use master::LIMITER_CEILING;
 pub use messages::Hit;
@@ -39,10 +42,25 @@ pub use project::Project;
 pub use project_file::OpenError;
 pub use recovery::{Leftover, Work};
 pub use renderer::Renderer;
+pub use wav::SampleFormat;
 
 pub const STEPS: usize = 16;
 pub const TRACKS: usize = 8;
 pub const PATTERNS: usize = 16;
+/// In track order.
+pub const TRACK_NAMES: [&str; TRACKS] = [
+    "Kick",
+    "Snare",
+    "Clap",
+    "Closed hat",
+    "Open hat",
+    "Tom",
+    "Rimshot",
+    "Cowbell",
+];
+/// How many bars an export can have. Even at the slowest tempo they fit in a
+/// WAV file, which can't be larger than 4 GB.
+pub const EXPORT_BARS_RANGE: std::ops::RangeInclusive<u32> = 1..=999;
 pub(crate) const CLOSED_HAT: usize = 3;
 pub(crate) const OPEN_HAT: usize = 4;
 pub const TEMPO_RANGE: std::ops::RangeInclusive<f64> = 40.0..=240.0;

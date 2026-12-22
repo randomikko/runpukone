@@ -2,8 +2,7 @@
 //! offers them back after a crash.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::task::{self, Poll, Wake, Waker};
+use std::task::Poll;
 
 use eframe::egui::{self, Key, Modifiers, RichText, ViewportCommand, vec2};
 use runpukone_core::{Autosave, Controller};
@@ -48,10 +47,8 @@ enum Message {
     Unsaved(Request),
     /// A crash has left work that can be restored.
     Leftover,
-    Problem {
-        title: String,
-        details: String,
-    },
+    /// Something to know, most often a problem.
+    Notice { title: String, details: String },
 }
 
 #[derive(Clone, Copy)]
@@ -99,7 +96,7 @@ impl Files {
         if self.autosave.leftover().is_some() {
             self.message = Some(Message::Leftover);
         } else if let Some(details) = self.autosave.take_lost() {
-            self.message = Some(Message::Problem {
+            self.message = Some(Message::Notice {
                 title: "Some unsaved work can't be restored".into(),
                 details,
             });
@@ -120,7 +117,14 @@ impl Files {
         format!("{}{edited} - Runpukone", self.name())
     }
 
-    fn name(&self) -> String {
+    /// Shows a message with an OK button. Only when nothing else
+    /// [is asked](Self::is_asking).
+    pub fn tell(&mut self, title: String, details: String) {
+        self.message = Some(Message::Notice { title, details });
+    }
+
+    /// What the project is called.
+    pub fn name(&self) -> String {
         match &self.path {
             Some(path) => name_of(path),
             None => self.placeholder.into(),
@@ -178,9 +182,7 @@ impl Files {
         let Some((choice, _)) = &mut self.dialog else {
             return;
         };
-        let waker = Waker::from(Arc::new(Repaint(ctx.clone())));
-        let mut task = task::Context::from_waker(&waker);
-        let Poll::Ready(path) = choice.as_mut().poll(&mut task) else {
+        let Poll::Ready(path) = dialogs::poll(choice, ctx) else {
             return;
         };
         let purpose = self.dialog.take().map(|(_, purpose)| purpose);
@@ -192,7 +194,7 @@ impl Files {
             Purpose::Open => match controller.open(&path) {
                 Ok(()) => self.path = Some(path),
                 Err(error) => {
-                    self.message = Some(Message::Problem {
+                    self.message = Some(Message::Notice {
                         title: format!("“{}” can't be opened", name_of(&path)),
                         details: error.to_string(),
                     });
@@ -259,7 +261,7 @@ impl Files {
                 }
             }
             Err(error) => {
-                self.message = Some(Message::Problem {
+                self.message = Some(Message::Notice {
                     title: format!("“{}” can't be saved", name_of(&path)),
                     details: format!(
                         "{error}.\nPress Shift+Cmd+S to save the project somewhere else."
@@ -314,7 +316,7 @@ impl Files {
                     ("Cancel", Answer::Dismiss),
                 ],
             ),
-            Some(Message::Problem { title, details }) => {
+            Some(Message::Notice { title, details }) => {
                 (title.clone(), details.as_str(), &[("OK", Answer::Dismiss)])
             }
         };
@@ -377,13 +379,4 @@ impl Files {
 fn name_of(path: &Path) -> String {
     let name = path.file_stem().unwrap_or(path.as_os_str());
     name.to_string_lossy().into_owned()
-}
-
-/// Draws the interface again when a file dialog has been answered.
-struct Repaint(egui::Context);
-
-impl Wake for Repaint {
-    fn wake(self: Arc<Self>) {
-        self.0.request_repaint();
-    }
 }

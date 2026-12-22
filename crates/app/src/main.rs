@@ -1,5 +1,6 @@
 mod audio;
 mod dialogs;
+mod export;
 mod files;
 mod quit;
 mod ui;

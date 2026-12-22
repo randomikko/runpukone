@@ -12,10 +12,11 @@ use eframe::egui::{
 };
 use runpukone_core::{
     Action, Autosave, Controller, DRIVE_RANGE, Knob, PATTERNS, PROBABILITY_RANGE, RATCHET_RANGE,
-    STEPS, SWING_RANGE, Step, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+    STEPS, SWING_RANGE, Step, TEMPO_RANGE, TRACK_NAMES, TRACKS, VELOCITY_RANGE,
 };
 
 use crate::audio::AudioOutput;
+use crate::export::Exporter;
 use crate::files::{Files, Request};
 use crate::quit;
 
@@ -37,14 +38,14 @@ const LENGTH_WIDTH: f32 = 44.0;
 
 /// Each track's name and the key that plays its voice.
 const VOICES: [(&str, Key); TRACKS] = [
-    ("Kick", Key::A),
-    ("Snare", Key::S),
-    ("Clap", Key::D),
-    ("Closed hat", Key::F),
-    ("Open hat", Key::G),
-    ("Tom", Key::H),
-    ("Rimshot", Key::J),
-    ("Cowbell", Key::K),
+    (TRACK_NAMES[0], Key::A),
+    (TRACK_NAMES[1], Key::S),
+    (TRACK_NAMES[2], Key::D),
+    (TRACK_NAMES[3], Key::F),
+    (TRACK_NAMES[4], Key::G),
+    (TRACK_NAMES[5], Key::H),
+    (TRACK_NAMES[6], Key::J),
+    (TRACK_NAMES[7], Key::K),
 ];
 
 /// The keys that select each track.
@@ -63,6 +64,7 @@ pub struct App {
     controller: Controller,
     output: AudioOutput,
     files: Files,
+    exporter: Exporter,
     title: String,
     /// The track whose knobs are shown.
     selected: usize,
@@ -76,7 +78,7 @@ pub struct App {
     notice: Option<Notice>,
 }
 
-/// Tells about a change that can't be seen on the grid.
+/// Tells about something that can't be seen on the grid.
 struct Notice {
     text: String,
     /// When to stop showing it, in egui's time.
@@ -117,6 +119,7 @@ impl App {
             controller,
             output,
             files: Files::new(autosave),
+            exporter: Exporter::default(),
             title: String::new(),
             selected: 0,
             pressed: None,
@@ -323,8 +326,23 @@ impl App {
                 draw_pattern(ui, rect, pattern, shown, queued);
             }
             ui.add_space(GAP);
-            self.show_notice(ui);
+            let right = egui::Layout::right_to_left(Align::Center);
+            ui.with_layout(right, |ui| {
+                self.exporter.show_button(ui, &self.controller);
+                let left = egui::Layout::left_to_right(Align::Center);
+                ui.with_layout(left, |ui| self.show_notice(ui));
+            });
         });
+    }
+
+    /// Shows a text next to the pattern buttons for a while.
+    fn notify(&mut self, ui: &Ui, text: String) {
+        const SECONDS: f64 = 5.0;
+        self.notice = Some(Notice {
+            text,
+            until: ui.input(|input| input.time) + SECONDS,
+        });
+        ui.ctx().request_repaint();
     }
 
     fn show_notice(&mut self, ui: &mut Ui) {
@@ -340,7 +358,6 @@ impl App {
 
     /// Undoes or redoes, and says so if that changed a pattern that isn't shown.
     fn undo_or_redo(&mut self, ui: &Ui, action: Action) {
-        const NOTICE_SECONDS: f64 = 5.0;
         self.controller.apply(action);
         self.notice = None;
         let changed = self.controller.take_changed_unseen();
@@ -352,10 +369,8 @@ impl App {
             _ => "Undo",
         };
         let numbers: Vec<_> = changed.iter().map(|i| (i + 1).to_string()).collect();
-        self.notice = Some(Notice {
-            text: format!("{what} changed pattern {}", numbers.join(", ")),
-            until: ui.input(|input| input.time) + NOTICE_SECONDS,
-        });
+        let text = format!("{what} changed pattern {}", numbers.join(", "));
+        self.notify(ui, text);
     }
 
     fn track(&mut self, ui: &mut Ui, track: usize) {
@@ -587,6 +602,8 @@ impl eframe::App for App {
     /// Runs before every [`Self::ui`], and also while the window can't be seen.
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.files.follow_dialog(&mut self.controller, ctx, frame);
+        self.exporter
+            .follow_dialog(&self.controller, &self.files, ctx);
         self.files.handle_closing(&mut self.controller, ctx, frame);
         if quit::was_refused() {
             self.files
@@ -602,7 +619,8 @@ impl eframe::App for App {
         // applied after they have handled what came before.
         let mut undo_keys = undo_keys_pressed(ui);
         let mut request = None;
-        if self.files.is_asking() {
+        let was_asking = self.files.is_asking();
+        if self.files.is_asking() || self.exporter.is_asking() {
             undo_keys.clear();
         } else {
             self.take_keys(ui);
@@ -652,6 +670,18 @@ impl eframe::App for App {
             self.files
                 .request(request, &mut self.controller, ui.ctx(), frame);
         }
+        if let Some(news) = self.exporter.take_news(&mut self.files) {
+            self.notify(ui, news);
+        }
+        if !was_asking && self.files.is_asking() {
+            // Whatever is held down or being typed ends, so that the keys answer
+            // the question.
+            self.let_go(ui);
+            ui.memory_mut(|memory| memory.stop_text_input());
+        }
+        if !self.files.is_asking() {
+            self.exporter.show_choices(ui.ctx(), frame);
+        }
         self.files
             .show_message(&mut self.controller, ui.ctx(), frame);
         self.end_edit(ui);
@@ -664,6 +694,7 @@ impl eframe::App for App {
     /// Runs on every normal quit, but not after a crash.
     fn on_exit(&mut self) {
         self.files.finish();
+        self.exporter.finish();
     }
 }
 

@@ -165,7 +165,12 @@ impl Sequencer {
         self.tick_frame(self.next_tick)
     }
 
-    /// Only for ticks of the step being played and the first one of the next.
+    /// The frame at which a bar starts, counted from 0. Swing doesn't move it.
+    pub fn bar_frame(&self, bar: u32) -> u64 {
+        self.tick_frame(u64::from(bar) * STEPS as u64 * TICKS)
+    }
+
+    /// Only for the first ticks of bars, ticks of the step being played and the first one of the next.
     fn tick_frame(&self, tick: u64) -> u64 {
         let step = tick / TICKS;
         let first = self.swing_now / 50.0;
