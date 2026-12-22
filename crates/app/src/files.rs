@@ -8,7 +8,7 @@ use eframe::egui::{self, Key, Modifiers, RichText, ViewportCommand, vec2};
 use runpukone_core::{Autosave, Controller};
 
 use crate::dialogs::{self, Choice};
-use crate::ui::{ACCENT, PANEL, PLAYHEAD};
+use crate::ui::look::{ACCENT, LIGHT, PANEL, strong};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -334,7 +334,7 @@ impl Files {
             .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(20.0))
             .show(ctx, |ui| {
                 ui.set_width(380.0);
-                ui.label(RichText::new(title).size(16.0).color(PLAYHEAD));
+                ui.label(RichText::new(title).font(strong(16.0)).color(LIGHT));
                 ui.add_space(8.0);
                 ui.label(details);
                 ui.add_space(16.0);

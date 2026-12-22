@@ -2,6 +2,7 @@ mod audio;
 mod dialogs;
 mod export;
 mod files;
+mod icon;
 mod quit;
 mod ui;
 
@@ -14,7 +15,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(ui::WINDOW_SIZE)
-            .with_min_inner_size(ui::WINDOW_SIZE),
+            .with_min_inner_size(ui::WINDOW_SIZE)
+            .with_icon(icon::icon()),
         ..Default::default()
     };
     eframe::run_native(

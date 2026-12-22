@@ -12,7 +12,7 @@ use runpukone_core::{
 
 use crate::dialogs::{self, Choice};
 use crate::files::Files;
-use crate::ui::{ACCENT, PANEL, PLAYHEAD};
+use crate::ui::look::{ACCENT, ACCENT_DIM, LIGHT, PANEL, strong};
 
 /// The buttons fit in a row of this height.
 const BUTTON_HEIGHT: f32 = 28.0;
@@ -58,8 +58,8 @@ impl Exporter {
         let bar = ProgressBar::new(done)
             .desired_width(110.0)
             .corner_radius(4.0)
-            .fill(ACCENT)
-            .text(RichText::new("Exporting").color(PLAYHEAD));
+            .fill(ACCENT_DIM)
+            .text(RichText::new("Exporting").color(LIGHT));
         ui.add(bar).on_hover_text(format!("Exporting {what}"));
     }
 
@@ -148,7 +148,7 @@ impl Exporter {
             .show(ctx, |ui| {
                 ui.set_width(380.0);
                 let title = format!("Export pattern {}", self.settings.pattern + 1);
-                ui.label(RichText::new(title).size(16.0).color(PLAYHEAD));
+                ui.label(RichText::new(title).font(strong(16.0)).color(LIGHT));
                 ui.add_space(8.0);
                 self.choices(ui);
                 ui.add_space(16.0);
@@ -212,7 +212,7 @@ impl Exporter {
                 ui.end_row();
             });
         ui.add_space(8.0);
-        ui.label(match (*files, *format) {
+        let details = match (*files, *format) {
             (WhichFiles::Mix, _) => {
                 "One WAV file at 48 kHz, with all effects. The sound rings out after the last bar."
             }
@@ -225,6 +225,14 @@ impl Exporter {
                  length. They have level and pan, but no reverb, delay, drive or limiter. If one \
                  is too loud for 24-bit, all are turned down by the same amount."
             }
+        };
+        // As high as the longest one needs, so that nothing moves from under the
+        // pointer when another is chosen.
+        let size = vec2(ui.available_width(), 66.0);
+        let layout = egui::Layout::top_down(egui::Align::Min);
+        ui.allocate_ui_with_layout(size, layout, |ui| {
+            ui.set_min_height(size.y);
+            ui.label(details);
         });
     }
 }
