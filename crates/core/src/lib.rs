@@ -6,9 +6,12 @@
 
 mod controller;
 mod demo;
+mod drive;
+mod effects;
 mod glide;
 mod history;
 mod kit;
+mod master;
 mod messages;
 mod mixer;
 mod pattern;
@@ -19,7 +22,9 @@ mod sequencer;
 mod voices;
 
 pub use controller::{Action, Controller, State};
+pub use effects::{DRIVE_RANGE, Effects};
 pub use kit::{Kit, Knob};
+pub use master::LIMITER_CEILING;
 pub use messages::Hit;
 pub use mixer::Silencing;
 pub use pattern::{Pattern, Step, Track};

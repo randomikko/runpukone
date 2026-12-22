@@ -1,6 +1,8 @@
 use rtrb::{Consumer, Producer};
 
+use crate::effects::Effects;
 use crate::kit::Kit;
+use crate::master::Master;
 use crate::messages::{Command, Hit, Report};
 use crate::mixer::{Mixer, Silencing};
 use crate::pattern::Step;
@@ -17,8 +19,10 @@ pub struct Renderer {
     sequencer: Sequencer,
     kit: Kit,
     silencing: Silencing,
+    effects: Effects,
     voices: Voices,
     mixer: Mixer,
+    master: Master,
     frame: u64,
     run: u64,
 }
@@ -36,8 +40,10 @@ impl Renderer {
             sequencer: Sequencer::new(sample_rate),
             kit: Kit::default(),
             silencing: Silencing::default(),
+            effects: Effects::default(),
             voices: Voices::new(sample_rate, &Kit::default()),
             mixer: Mixer::new(sample_rate, &Kit::default(), &Silencing::default()),
+            master: Master::new(sample_rate, &Effects::default()),
             frame: 0,
             run: 0,
         }
@@ -54,6 +60,7 @@ impl Renderer {
         self.sequencer.set_sample_rate(sample_rate, self.frame);
         self.voices = Voices::new(sample_rate, &self.kit);
         self.mixer = Mixer::new(sample_rate, &self.kit, &self.silencing);
+        self.master = Master::new(sample_rate, &self.effects);
     }
 
     /// Fills both channels with the next frames of audio.
@@ -68,8 +75,8 @@ impl Renderer {
                 self.start_step();
             }
             let tracks = self.mixer.next_frame(self.voices.next_samples());
-            *left = tracks.iter().map(|track| track[0]).sum();
-            *right = tracks.iter().map(|track| track[1]).sum();
+            let mix = [0, 1].map(|side| tracks.iter().map(|track| track[side]).sum());
+            [*left, *right] = self.master.next_frame(mix);
             self.frame += 1;
         }
     }
@@ -87,6 +94,10 @@ impl Renderer {
                 Command::SetStep { track, step, to } => self.sequencer.set_step(track, step, to),
                 Command::SetTrackLength { track, length } => {
                     self.sequencer.set_track_length(track, length)
+                }
+                Command::SetDrive(drive) => {
+                    self.effects.drive = drive;
+                    self.master.set(&self.effects);
                 }
                 Command::PlayVoice { track } => self.hit(track, None, DEFAULT_VELOCITY),
                 Command::SetKnob { track, knob, value } => {

@@ -3,7 +3,7 @@
 mod common;
 use common::Rig;
 use runpukone_core::Action::*;
-use runpukone_core::Knob;
+use runpukone_core::{Knob, LIMITER_CEILING};
 
 #[test]
 fn the_beat_carries_on_in_tempo_from_the_middle_of_a_step() {
@@ -186,4 +186,39 @@ fn undone_and_redone_edits_survive_a_move() {
     rig.act(Undo).act(Undo);
     assert_eq!(rig.controller.state().project.tempo, 240.0);
     assert_eq!(rig.controller.state().project.pattern.tracks[0].length, 16);
+}
+
+#[test]
+fn drive_survives_a_move() {
+    let mut moved = Rig::new(48_000.0);
+    moved.all_steps().act(SetDrive(70.0)).render(1000);
+    moved.renderer.set_sample_rate(96_000.0);
+    moved.renderer.set_sample_rate(44_100.0);
+    moved.act(Play).render(50_000);
+    assert_eq!(moved.controller.state().project.effects.drive, 70.0);
+
+    let mut native = Rig::new(44_100.0);
+    native.all_steps().act(SetDrive(70.0));
+    native.act(Play).render(50_000);
+    assert!(moved.left[1000..] == native.left[..]);
+}
+
+#[test]
+fn a_loud_beat_stays_below_the_ceiling_through_a_move() {
+    for drive in [0.0, 100.0] {
+        let mut rig = Rig::new(48_000.0);
+        rig.all_steps().act(SetDrive(drive));
+        for track in 0..8 {
+            let (knob, value) = (Knob::Level, 100.0);
+            rig.act(SetKnob { track, knob, value });
+        }
+        rig.act(Play);
+        for sample_rate in [44_100.0, 192_000.0, 8_000.0, 48_000.0] {
+            // In the middle of a loud moment.
+            rig.render(6100);
+            rig.renderer.set_sample_rate(sample_rate);
+        }
+        rig.render(20_000);
+        assert!(rig.left.iter().all(|s| s.abs() <= LIMITER_CEILING));
+    }
 }
