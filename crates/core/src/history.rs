@@ -17,6 +17,10 @@ pub(crate) struct History {
     settled: Project,
     /// Whether an edit made of several actions is under way.
     editing: bool,
+    /// Whether a take is being recorded, which makes one undo step of
+    /// everything done during it. Edits that begin and end meanwhile don't
+    /// split it.
+    taking: bool,
 }
 
 impl History {
@@ -26,31 +30,45 @@ impl History {
             future: Vec::new(),
             settled: project,
             editing: false,
+            taking: false,
         }
     }
 
     /// To be called after every action, with the project as it now is.
     pub fn follow(&mut self, project: &Project) {
-        if !self.editing {
+        if !self.editing && !self.taking {
             self.settle(project);
+        }
+    }
+
+    /// Says whether a take is being recorded. An edit that is under way when a
+    /// take starts or ends is split in two there.
+    pub fn set_taking(&mut self, taking: bool, project: &Project) {
+        if taking != self.taking {
+            self.settle(project);
+            self.taking = taking;
         }
     }
 
     /// Starts an edit made of several actions. If the end of the one before was
     /// never reported, it ends here.
     pub fn begin(&mut self, project: &Project) {
-        self.settle(project);
+        if !self.taking {
+            self.settle(project);
+        }
         self.editing = true;
     }
 
     pub fn end(&mut self, project: &Project) {
-        self.settle(project);
+        if !self.taking {
+            self.settle(project);
+        }
         self.editing = false;
     }
 
     /// Takes the project as it is, and returns what it should become, if there
-    /// is anything to undo. In the middle of an edit, that is the part made so
-    /// far, and the rest becomes a step of its own.
+    /// is anything to undo. In the middle of an edit or a take, that is the part
+    /// made so far, and the rest becomes a step of its own.
     pub fn undo(&mut self, project: &Project) -> Option<Project> {
         self.settle(project);
         let before = self.past.pop_back()?;

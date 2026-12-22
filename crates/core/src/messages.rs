@@ -23,6 +23,12 @@ pub(crate) enum Command {
     },
     PlayVoice {
         track: usize,
+        velocity: u8,
+        /// The number of a step that this hit takes the place of, counted from
+        /// the start of the run. If it hasn't started yet, the track is silent
+        /// on it. Said here and not in a command of its own, because the step
+        /// might start between two commands.
+        instead_of: Option<u64>,
     },
     SetKnob {
         track: usize,
@@ -44,9 +50,19 @@ pub(crate) enum Command {
 pub(crate) enum Report {
     StepStarted {
         run: u64,
+        /// Counted from the start of the run, across bars.
+        number: u64,
         frame: u64,
+        /// When the step after it will start, as things are now.
+        next_frame: u64,
         /// The step that each track is now on.
         playheads: [usize; TRACKS],
+    },
+    /// The step after the latest one will start at another time than was said,
+    /// because the tempo or the sample rate has changed.
+    NextStepMoved {
+        run: u64,
+        next_frame: u64,
     },
     Hit(Hit),
 }
