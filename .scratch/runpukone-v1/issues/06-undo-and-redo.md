@@ -24,12 +24,12 @@ Cmd+Z undoes, Shift+Cmd+Z redoes, and holding them down repeats. The latest 1000
 - Core tests undo and redo every kind of edit, including every knob of every voice, and check that the project and the sound are exactly as they were. They also cover drags, a drag whose end is never reported, undo in the middle of a drag, undo during playback, a change bigger than the command queue, and a change of output.
 - One drag is one step for steps, velocity, knobs, tempo, swing and track length. Typing a number into a field is also one step, and so is holding down an arrow key on a slider.
 - Cmd+Z in the middle of a drag takes back what the drag has done and ends it. A drag also ends if the window loses focus.
-- While a number field has focus, Cmd+Z undoes the latest edit to the project, which is usually the number being typed. The field shows the result.
+- While a number is being typed, Cmd+Z and Shift+Cmd+Z undo and redo the typing and leave the rest of the project alone.
 - The interface was checked by running it off-screen with simulated clicks, drags and keys. The real window has not been looked at.
 
 For later tickets:
 
-- Opening or creating a project (07): change the project, then call `Controller::clear_history`.
+- Opening or creating a project (07): go through `Controller::replace_project`, which clears the history itself.
 - A new field in `Project` stops `Controller::set_project` from compiling until it is sent to the renderer there.
 - Recording (11): `BeginEdit` and `EndEdit` make one step of everything between them, but they don't nest, and the interface sends them around every frame and drag. A take must keep its step open in spite of those, for example with a flag in `History` that makes `begin`, `end` and `follow` leave the step open while recording.
 

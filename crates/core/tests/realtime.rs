@@ -159,10 +159,14 @@ fn rendering_neither_allocates_nor_frees_memory() {
         rig.renderer.render(&mut left, &mut right);
         count += COUNT.get() - before;
     }
-    // And with nobody reading the reports, until the queue for them is full.
+    // And with nobody reading the reports, until there is no more room for them.
+    // Then they are read again, and those that have waited are sent.
     rig.controller.load_demo();
     rig.act(SetTempo(400.0)).act(Play);
-    for _ in 0..20_000 {
+    for i in 0..20_000 {
+        if i > 19_900 {
+            rig.controller.update(0);
+        }
         let before = COUNT.get();
         rig.renderer.render(&mut left, &mut right);
         count += COUNT.get() - before;

@@ -159,13 +159,15 @@ impl Files {
         }
     }
 
-    /// Keeps the window open if closing it would lose unsaved changes.
-    pub fn handle_closing(&mut self, around: &mut Surroundings) {
-        let closing = around.ctx.input(|input| input.viewport().close_requested());
-        if closing && !self.quitting && around.controller.has_unsaved_changes() {
-            around.ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.request(Request::Quit, around);
+    /// Keeps the window open if it is being closed with `unsaved` work, and
+    /// returns whether it did. Then [`Request::Quit`] is to be made.
+    pub fn keep_open(&self, unsaved: bool, ctx: &egui::Context) -> bool {
+        let closing = ctx.input(|input| input.viewport().close_requested());
+        let kept = closing && !self.quitting && unsaved;
+        if kept {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
+        kept
     }
 
     /// Does what an open file dialog was for, once a file has been chosen.

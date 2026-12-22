@@ -17,6 +17,7 @@ mod transport;
 use std::path::Path;
 use std::time::Duration;
 
+use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{self, Id, Key, Margin, Ui, Vec2, vec2};
 use runpukone_core::{Action, Autosave, Controller};
 
@@ -57,6 +58,8 @@ pub struct App {
     typing: Option<Id>,
     /// Whether an undo step is being made.
     editing: bool,
+    /// Whether the user wants to quit, but might lose something by it.
+    asked_to_quit: bool,
     notice: Option<Notice>,
 }
 
@@ -83,6 +86,7 @@ impl App {
             drag_sets: StepValue::Velocity,
             typing: None,
             editing: false,
+            asked_to_quit: false,
             notice: None,
         }
     }
@@ -117,6 +121,14 @@ impl App {
             .then(|| ui.memory(|memory| memory.focused()))
             .flatten();
         let same_field = typing.is_some() && (self.typing.is_none() || self.typing == typing);
+        if let Some(field) = typing
+            && self.typing != typing
+            && let Some(mut state) = TextEditState::load(ui.ctx(), field)
+        {
+            // Cmd+Z doesn't bring back what was typed there another time.
+            state.clear_undoer();
+            state.store(ui.ctx(), field);
+        }
         self.typing = typing;
         let held = ui.input(|input| {
             input.pointer.any_down() || ARROWS.iter().any(|&arrow| input.key_down(arrow))
@@ -144,12 +156,18 @@ impl App {
     /// window's title.
     fn follow_changes(&mut self, ctx: &egui::Context) {
         self.files.autosave(&self.controller);
-        quit::set_unsaved_changes(self.controller.has_unsaved_changes());
+        quit::set_unsaved_changes(self.may_lose_work(ctx));
         let title = self.files.window_title(&self.controller);
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+    }
+
+    /// Whether quitting could lose unsaved changes, or a number that is still
+    /// being typed.
+    fn may_lose_work(&self, ctx: &egui::Context) -> bool {
+        self.controller.has_unsaved_changes() || ctx.text_edit_focused()
     }
 
     fn toggle_play(&mut self) {
@@ -203,14 +221,11 @@ impl eframe::App for App {
         });
         self.exporter
             .follow_dialog(&self.controller, &self.files, ctx);
-        let mut around = Surroundings {
-            controller: &mut self.controller,
-            ctx,
-            frame,
-        };
-        self.files.handle_closing(&mut around);
-        if quit::was_refused() {
-            self.files.request(Request::Quit, &mut around);
+        let kept_open = self.files.keep_open(self.may_lose_work(ctx), ctx);
+        if kept_open || quit::was_refused() {
+            // Left to `ui`, where a number being typed can be taken into use.
+            self.asked_to_quit = true;
+            ctx.request_repaint();
         }
         self.follow_changes(ctx);
     }
@@ -221,13 +236,13 @@ impl eframe::App for App {
         // Undos, redos and requests are taken out before the widgets are drawn,
         // but applied after they have handled what came before.
         let mut undos = undo_keys_pressed(ui);
-        let mut request = None;
+        let mut request = std::mem::take(&mut self.asked_to_quit).then_some(Request::Quit);
         let was_asking = self.files.is_asking();
         if self.files.is_asking() || self.exporter.is_asking() {
             undos.clear();
         } else {
             self.take_keys(ui);
-            request = request_made(ui);
+            request = request.or(request_made(ui));
         }
         if request.is_some() {
             // A number being typed belongs to the project as it is now.

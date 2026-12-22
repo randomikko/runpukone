@@ -23,6 +23,7 @@ mod project_file;
 mod random;
 mod recovery;
 mod renderer;
+mod reports;
 mod send_effects;
 mod sequencer;
 mod voices;
@@ -90,7 +91,7 @@ pub fn new_core(sample_rate: f64) -> (Controller, Renderer) {
 /// so that the same actions always give the same audio.
 pub fn new_core_with_seed(sample_rate: f64, seed: u64) -> (Controller, Renderer) {
     let (command_tx, command_rx) = rtrb::RingBuffer::new(messages::COMMANDS);
-    let (report_tx, report_rx) = rtrb::RingBuffer::new(4096);
+    let (report_tx, report_rx) = rtrb::RingBuffer::new(messages::REPORTS);
     (
         Controller::new(command_tx, report_rx),
         Renderer::new(sample_rate, seed, command_rx, report_tx),

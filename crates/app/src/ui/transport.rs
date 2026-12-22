@@ -2,8 +2,8 @@
 //! project as a whole.
 
 use eframe::egui::{
-    self, Align, Align2, Button, DragValue, FontId, KeyboardShortcut, Modifiers, RichText, Role,
-    Sense, Stroke, Ui, WidgetInfo, containers::menu::MenuButton, vec2,
+    self, Align, Align2, Button, DragValue, FontId, Key, KeyboardShortcut, Modifiers, RichText,
+    Role, Sense, Stroke, Ui, WidgetInfo, containers::menu::MenuButton, vec2,
 };
 use runpukone_core::{Action, SWING_RANGE, TEMPO_RANGE};
 
@@ -107,26 +107,51 @@ fn turn_tempo(ui: &mut Ui, mut tempo: f64) -> Option<f64> {
     let old = tempo;
     let label = ui.label(RichText::new("Tempo").color(TEXT_DIM));
     if small_button(ui, "−", "1 BPM slower") {
-        tempo = (tempo - 1.0).ceil();
+        tempo = slower(tempo);
     }
-    // Two points to a BPM when dragged, and one BPM for each press of an arrow
-    // key.
-    let dragged = ui.input(|input| input.pointer.any_down());
-    let number = DragValue::new(&mut tempo)
-        .range(TEMPO_RANGE)
-        .speed(if dragged { 0.5 } else { 1.0 })
-        .max_decimals(2)
-        .custom_formatter(|tempo, _| ((tempo * 100.0).round() / 100.0).to_string())
-        // Or 140 would play at 10 and 14 BPM on the way.
-        .update_while_editing(false)
-        .suffix(" BPM");
-    ui.add_sized([92.0, 24.0], number)
-        .labelled_by(label.id)
-        .on_hover_text("Drag to change it, with Shift for tenths, or click to type.");
+    let layout = egui::Layout::centered_and_justified(egui::Direction::LeftToRight);
+    ui.allocate_ui_with_layout(vec2(92.0, 24.0), layout, |ui| {
+        // The number that is about to be added would add or subtract exactly 1.
+        let id = ui.next_auto_id();
+        if ui.memory(|memory| memory.has_focus(id)) {
+            let presses =
+                |key| ui.input_mut(|input| input.count_and_consume_key(Modifiers::NONE, key));
+            for _ in 0..presses(Key::ArrowUp) {
+                tempo = faster(tempo);
+            }
+            for _ in 0..presses(Key::ArrowDown) {
+                tempo = slower(tempo);
+            }
+        }
+        // Two points to a BPM when dragged, and one BPM at a time for
+        // VoiceOver.
+        let dragged = ui.input(|input| input.pointer.any_down());
+        let number = DragValue::new(&mut tempo)
+            .range(TEMPO_RANGE)
+            .speed(if dragged { 0.5 } else { 1.0 })
+            .max_decimals(2)
+            .custom_formatter(|tempo, _| ((tempo * 100.0).round() / 100.0).to_string())
+            // Or 140 would play at 10 and 14 BPM on the way.
+            .update_while_editing(false)
+            .suffix(" BPM");
+        ui.add(number)
+            .labelled_by(label.id)
+            .on_hover_text("Drag to change it, with Shift for tenths, or click to type.");
+    });
     if small_button(ui, "+", "1 BPM faster") {
-        tempo = (tempo + 1.0).floor();
+        tempo = faster(tempo);
     }
     (tempo != old).then_some(tempo)
+}
+
+/// The next whole BPM above.
+fn faster(tempo: f64) -> f64 {
+    (tempo + 1.0).floor()
+}
+
+/// The next whole BPM below.
+fn slower(tempo: f64) -> f64 {
+    (tempo - 1.0).ceil()
 }
 
 fn small_button(ui: &mut Ui, sign: &str, meaning: &str) -> bool {

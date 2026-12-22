@@ -171,9 +171,13 @@ pub(super) fn request_made(ui: &Ui) -> Option<Request> {
     })
 }
 
-/// Takes Cmd+Z and Shift+Cmd+Z away from egui, whose number fields would
-/// otherwise undo their text by themselves. Holding the keys down repeats.
+/// Takes out Cmd+Z and Shift+Cmd+Z, and returns what they do to the project.
+/// Holding the keys down repeats. While a number is being typed they are left
+/// to its field, which undoes and redoes the typing by itself.
 pub(super) fn undo_keys_pressed(ui: &Ui) -> Vec<Action> {
+    if ui.ctx().text_edit_focused() {
+        return Vec::new();
+    }
     ui.input_mut(|input| {
         let mut actions = Vec::new();
         input.events.retain(|event| match event {

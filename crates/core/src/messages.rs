@@ -7,6 +7,9 @@ use crate::pattern::{Pattern, Step, Track};
 /// need more.
 pub(crate) const COMMANDS: usize = 1024;
 
+/// How many reports fit in the queue to the controller.
+pub(crate) const REPORTS: usize = 4096;
+
 /// What the controller tells the renderer.
 #[derive(Clone, Copy, Debug)]
 #[expect(

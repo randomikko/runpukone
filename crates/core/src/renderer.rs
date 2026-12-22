@@ -6,6 +6,7 @@ use crate::master::Master;
 use crate::messages::{Command, Hit, Report};
 use crate::mixer::{Mixer, Silencing};
 use crate::project::Project;
+use crate::reports::Reports;
 use crate::send_effects::SendEffects;
 use crate::sequencer::Sequencer;
 use crate::voices::Voices;
@@ -16,7 +17,7 @@ use crate::{CLOSED_HAT, OPEN_HAT, TRACKS};
 pub struct Renderer {
     sample_rate: f64,
     commands: Consumer<Command>,
-    reports: Producer<Report>,
+    reports: Reports,
     sequencer: Sequencer,
     kit: Kit,
     silencing: Silencing,
@@ -28,7 +29,7 @@ pub struct Renderer {
     frame: u64,
     run: u64,
     project: u64,
-    /// When the controller believes that the next step will start.
+    /// When the controller has been told that the next step will start.
     reported_next: Option<u64>,
 }
 
@@ -45,7 +46,7 @@ impl Renderer {
     /// Renders a project without a controller. All settings are in place from
     /// the first frame on, instead of moving there.
     pub(crate) fn alone(sample_rate: f64, seed: u64, project: Project) -> Self {
-        // Nobody sends commands, and reports to nobody are dropped.
+        // Nobody sends commands or reads the reports.
         let (_, commands) = RingBuffer::new(1);
         let (reports, _) = RingBuffer::new(1);
         Self::with_project(sample_rate, seed, project, commands, reports)
@@ -76,7 +77,7 @@ impl Renderer {
         Self {
             sample_rate,
             commands,
-            reports,
+            reports: Reports::new(reports),
             sequencer,
             kit,
             silencing,
@@ -109,6 +110,7 @@ impl Renderer {
 
     /// Fills both channels with the next frames of audio.
     pub fn render(&mut self, left: &mut [f64], right: &mut [f64]) {
+        self.reports.send_waiting();
         self.take_commands();
         self.report_next_step();
         for (left, right) in left.iter_mut().zip(right) {
@@ -248,10 +250,8 @@ impl Renderer {
         let next_frame = self.sequencer.next_step_frame();
         if self.sequencer.is_playing() && self.reported_next != Some(next_frame) {
             let run = self.run;
-            let moved = Report::NextStepMoved { run, next_frame };
-            if self.reports.push(moved).is_ok() {
-                self.reported_next = Some(next_frame);
-            }
+            self.reports.send(Report::NextStepMoved { run, next_frame });
+            self.reported_next = Some(next_frame);
         }
     }
 
@@ -264,9 +264,7 @@ impl Renderer {
     fn advance(&mut self) {
         if let Some((step, playheads)) = self.sequencer.advance() {
             let next_frame = self.sequencer.next_step_frame();
-            // A full queue only means that the interface has stopped looking,
-            // so reports that don't fit can be dropped.
-            let _ = self.reports.push(Report::StepStarted {
+            self.reports.send(Report::StepStarted {
                 run: self.run,
                 project: self.project,
                 step,
@@ -306,7 +304,7 @@ impl Renderer {
             self.voices.cut_off(OPEN_HAT);
         }
         self.voices.strike(track, velocity);
-        let _ = self.reports.push(Report::Hit {
+        self.reports.send(Report::Hit {
             hit: Hit {
                 frame: self.frame,
                 track,
