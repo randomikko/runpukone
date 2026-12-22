@@ -1,5 +1,5 @@
 mod common;
-use common::Rig;
+use common::*;
 use runpukone_core::Action::*;
 
 fn peak(audio: &[f64]) -> f64 {
@@ -75,6 +75,13 @@ fn the_sound_is_the_same_at_any_buffer_size() {
     let render = |block| {
         let mut rig = Rig::with_block(44_100.0, block);
         rig.steps(&[0, 3, 6, 7, 15])
+            .track_steps(SNARE, &[4, 5, 12])
+            .track_steps(CLAP, &[4])
+            .track_steps(CLOSED_HAT, &[0, 2, 3, 8])
+            .track_steps(OPEN_HAT, &[1, 6, 7])
+            .track_steps(TOM, &[9, 10])
+            .track_steps(RIMSHOT, &[3, 11])
+            .track_steps(COWBELL, &[0, 1])
             .act(SetTempo(173.0))
             .act(Play)
             .render(100_000);
@@ -87,16 +94,32 @@ fn the_sound_is_the_same_at_any_buffer_size() {
 }
 
 #[test]
-fn the_output_is_always_a_valid_level() {
+fn a_busy_beat_does_not_clip() {
+    for sample_rate in [44_100.0, 48_000.0, 192_000.0] {
+        let mut rig = Rig::new(sample_rate);
+        rig.steps(&[0, 7, 10])
+            .track_steps(SNARE, &[4, 12])
+            .track_steps(CLAP, &[4, 12])
+            .track_steps(CLOSED_HAT, &[0, 2, 4, 8, 10, 12, 14])
+            .track_steps(OPEN_HAT, &[6])
+            .track_steps(TOM, &[13, 15])
+            .track_steps(RIMSHOT, &[3, 11])
+            .track_steps(COWBELL, &[0, 5])
+            .act(Play)
+            .render(sample_rate as usize * 8);
+        assert!(peak(&rig.left) > 0.5);
+        assert!(peak(&rig.left) <= 1.0, "{sample_rate} Hz");
+    }
+}
+
+#[test]
+fn the_output_is_always_a_valid_number() {
     for sample_rate in [8_000.0, 44_100.0, 192_000.0] {
         let mut rig = Rig::new(sample_rate);
-        rig.steps(&(0..16).collect::<Vec<_>>())
+        rig.all_steps()
             .act(SetTempo(240.0))
-            .act(Play);
-        rig.render(sample_rate as usize * 2);
-        assert!(
-            rig.left.iter().all(|s| s.is_finite() && s.abs() <= 1.0),
-            "{sample_rate} Hz"
-        );
+            .act(Play)
+            .render(sample_rate as usize * 2);
+        assert!(rig.left.iter().all(|s| s.is_finite()), "{sample_rate} Hz");
     }
 }

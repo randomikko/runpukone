@@ -1,9 +1,9 @@
 use rtrb::{Consumer, Producer};
 
-use crate::TRACKS;
-use crate::kick::Kick;
 use crate::messages::{Command, Hit, Report};
 use crate::sequencer::Sequencer;
+use crate::voices::Voices;
+use crate::{CLOSED_HAT, OPEN_HAT, TRACKS};
 
 /// The audio callback's half of the core. Nothing here may allocate, lock or
 /// touch files.
@@ -11,7 +11,7 @@ pub struct Renderer {
     commands: Consumer<Command>,
     reports: Producer<Report>,
     sequencer: Sequencer,
-    kick: Kick,
+    voices: Voices,
     frame: u64,
     run: u64,
 }
@@ -26,7 +26,7 @@ impl Renderer {
             commands,
             reports,
             sequencer: Sequencer::new(sample_rate),
-            kick: Kick::new(sample_rate),
+            voices: Voices::new(sample_rate),
             frame: 0,
             run: 0,
         }
@@ -43,7 +43,7 @@ impl Renderer {
             {
                 self.start_step();
             }
-            let sample = self.kick.next_sample();
+            let sample = self.voices.next_sample();
             *left = sample;
             *right = sample;
             self.frame += 1;
@@ -60,6 +60,7 @@ impl Renderer {
                 Command::Stop => self.sequencer.stop(),
                 Command::SetTempo(bpm) => self.sequencer.set_tempo(bpm, self.frame),
                 Command::SetStep { track, step, on } => self.sequencer.set_step(track, step, on),
+                Command::PlayVoice { track } => self.hit(track, None),
             }
         }
     }
@@ -73,15 +74,20 @@ impl Renderer {
             frame: self.frame,
             step,
         });
+        let hat_is_closed = self.sequencer.is_on(CLOSED_HAT, step);
         for track in 0..TRACKS {
-            if self.sequencer.is_on(track, step) {
-                self.kick.strike();
-                let _ = self.reports.push(Report::Hit(Hit {
-                    frame: self.frame,
-                    track,
-                    step,
-                }));
+            if self.sequencer.is_on(track, step) && !(track == OPEN_HAT && hat_is_closed) {
+                self.hit(track, Some(step));
             }
         }
+    }
+
+    fn hit(&mut self, track: usize, step: Option<usize>) {
+        self.voices.strike(track);
+        let _ = self.reports.push(Report::Hit(Hit {
+            frame: self.frame,
+            track,
+            step,
+        }));
     }
 }
