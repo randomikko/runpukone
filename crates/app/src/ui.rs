@@ -1,5 +1,7 @@
 //! Draws the core's state and turns clicks and keys into actions.
 
+mod effects;
+
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
@@ -15,7 +17,7 @@ use crate::audio::AudioOutput;
 use crate::files::{Files, Request};
 use crate::quit;
 
-pub const WINDOW_SIZE: Vec2 = vec2(960.0, 618.0);
+pub const WINDOW_SIZE: Vec2 = vec2(960.0, 726.0);
 
 pub const PANEL: Color32 = Color32::from_rgb(0x17, 0x18, 0x1b);
 const STEP_OFF: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x32);
@@ -537,6 +539,7 @@ impl eframe::App for App {
                     self.knobs(ui);
                     self.master_knobs(ui);
                 });
+                self.effects(ui);
             });
         let lost_focus = |input: &egui::InputState| {
             let mut events = input.events.iter();
