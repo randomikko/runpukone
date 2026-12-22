@@ -15,6 +15,7 @@ fn a_voice_played_while_stopped_sounds_at_once() {
         frame: 1000,
         track: SNARE,
         step: None,
+        velocity: 100,
     };
     assert_eq!(rig.hits, [hit]);
     assert!(rig.left[..1000].iter().all(|&s| s == 0.0));
@@ -36,7 +37,8 @@ fn a_voice_played_during_playback_joins_the_pattern_without_disturbing_it() {
         [(0, KICK), (6000, KICK), (7000, COWBELL), (12_000, KICK)]
     );
     // Playing along is not programming: the steps stay as they were.
-    assert_eq!(rig.controller.state().steps[COWBELL], [false; 16]);
+    let cowbell = rig.controller.state().pattern.tracks[COWBELL];
+    assert!(cowbell.steps.iter().all(|step| !step.on));
 }
 
 /// The biggest jump between two neighbouring samples.

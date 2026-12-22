@@ -6,12 +6,14 @@
 
 mod controller;
 mod messages;
+mod pattern;
 mod renderer;
 mod sequencer;
 mod voices;
 
 pub use controller::{Action, Controller, State};
 pub use messages::Hit;
+pub use pattern::{Pattern, Step, Track};
 pub use renderer::Renderer;
 
 pub const STEPS: usize = 16;
@@ -20,6 +22,13 @@ pub(crate) const CLOSED_HAT: usize = 3;
 pub(crate) const OPEN_HAT: usize = 4;
 pub const TEMPO_RANGE: std::ops::RangeInclusive<f64> = 40.0..=240.0;
 pub const DEFAULT_TEMPO: f64 = 120.0;
+/// How much of every two steps the first one takes, in percent. At 50 the beat
+/// is straight, and above that every second step comes late.
+pub const SWING_RANGE: std::ops::RangeInclusive<f64> = 50.0..=75.0;
+pub const DEFAULT_SWING: f64 = 50.0;
+pub const VELOCITY_RANGE: std::ops::RangeInclusive<u8> = 1..=127;
+/// The velocity of a new step, and of a voice played by hand.
+pub const DEFAULT_VELOCITY: u8 = 100;
 
 /// Creates both halves of a core that renders at `sample_rate`.
 pub fn new_core(sample_rate: f64) -> (Controller, Renderer) {

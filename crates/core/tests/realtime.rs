@@ -39,6 +39,16 @@ fn rendering_neither_allocates_nor_frees_memory() {
             step: i % 16,
         });
         rig.act(PlayVoice { track: i % 8 });
+        rig.act(SetSwing(50.0 + (i % 26) as f64))
+            .act(SetVelocity {
+                track: i % 8,
+                step: i % 16,
+                velocity: (i % 128) as u8,
+            })
+            .act(SetTrackLength {
+                track: i % 8,
+                length: 1 + i % 16,
+            });
         let before = COUNT.get();
         rig.renderer.render(&mut left, &mut right);
         count += COUNT.get() - before;

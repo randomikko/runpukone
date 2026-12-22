@@ -3,7 +3,10 @@ use std::collections::VecDeque;
 use rtrb::{Consumer, Producer};
 
 use crate::messages::{Command, Hit, Report};
-use crate::{DEFAULT_TEMPO, STEPS, TEMPO_RANGE, TRACKS};
+use crate::pattern::{Pattern, Step};
+use crate::{
+    DEFAULT_SWING, DEFAULT_TEMPO, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+};
 
 /// Everything a person can do to the drum machine.
 #[derive(Clone, Copy, Debug)]
@@ -13,9 +16,22 @@ pub enum Action {
     Stop,
     /// Beats per minute, kept within [`TEMPO_RANGE`].
     SetTempo(f64),
+    /// In percent, kept within [`SWING_RANGE`].
+    SetSwing(f64),
     ToggleStep {
         track: usize,
         step: usize,
+    },
+    /// Kept within [`VELOCITY_RANGE`]. Doesn't turn the step on or off.
+    SetVelocity {
+        track: usize,
+        step: usize,
+        velocity: u8,
+    },
+    /// Kept from 1 to [`STEPS`]. Steps beyond it are kept but don't play.
+    SetTrackLength {
+        track: usize,
+        length: usize,
     },
     /// Plays a track's voice right away, whether or not the pattern is playing.
     PlayVoice {
@@ -28,9 +44,10 @@ pub enum Action {
 pub struct State {
     pub playing: bool,
     pub tempo: f64,
-    pub steps: [[bool; STEPS]; TRACKS],
-    /// The step being heard right now.
-    pub playhead: Option<usize>,
+    pub swing: f64,
+    pub pattern: Pattern,
+    /// The step being heard right now on each track, while playing.
+    pub playheads: Option<[usize; TRACKS]>,
 }
 
 /// The interface's half of the core.
@@ -40,8 +57,9 @@ pub struct Controller {
     unsent: VecDeque<Command>,
     reports: Consumer<Report>,
     hits: Vec<Hit>,
-    /// Steps that have been rendered but not heard yet: (frame, step).
-    coming_steps: VecDeque<(u64, usize)>,
+    /// Steps that have been rendered but not heard yet: (frame, each
+    /// track's step).
+    coming_steps: VecDeque<(u64, [usize; TRACKS])>,
     run: u64,
     state: State,
 }
@@ -58,8 +76,9 @@ impl Controller {
             state: State {
                 playing: false,
                 tempo: DEFAULT_TEMPO,
-                steps: [[false; STEPS]; TRACKS],
-                playhead: None,
+                swing: DEFAULT_SWING,
+                pattern: Pattern::EMPTY,
+                playheads: None,
             },
         }
     }
@@ -71,13 +90,13 @@ impl Controller {
     pub fn apply(&mut self, action: Action) {
         match action {
             Action::Play => {
-                self.clear_playhead();
+                self.clear_playheads();
                 self.run += 1;
                 self.state.playing = true;
                 self.send(Command::Play { run: self.run });
             }
             Action::Stop => {
-                self.clear_playhead();
+                self.clear_playheads();
                 self.state.playing = false;
                 self.send(Command::Stop);
             }
@@ -88,10 +107,28 @@ impl Controller {
                     self.send(Command::SetTempo(bpm));
                 }
             }
+            Action::SetSwing(percent) => {
+                if percent.is_finite() {
+                    let percent = percent.clamp(*SWING_RANGE.start(), *SWING_RANGE.end());
+                    self.state.swing = percent;
+                    self.send(Command::SetSwing(percent));
+                }
+            }
             Action::ToggleStep { track, step } => {
-                let on = !self.state.steps[track][step];
-                self.state.steps[track][step] = on;
-                self.send(Command::SetStep { track, step, on });
+                self.edit_step(track, step, |step| step.on = !step.on);
+            }
+            Action::SetVelocity {
+                track,
+                step,
+                velocity,
+            } => {
+                let velocity = velocity.clamp(*VELOCITY_RANGE.start(), *VELOCITY_RANGE.end());
+                self.edit_step(track, step, |step| step.velocity = velocity);
+            }
+            Action::SetTrackLength { track, length } => {
+                let length = length.clamp(1, STEPS);
+                self.state.pattern.tracks[track].length = length;
+                self.send(Command::SetTrackLength { track, length });
             }
             Action::PlayVoice { track } => {
                 assert!(track < TRACKS, "no track {track}");
@@ -106,18 +143,22 @@ impl Controller {
         self.send_waiting();
         while let Ok(report) = self.reports.pop() {
             match report {
-                Report::StepStarted { run, frame, step } => {
+                Report::StepStarted {
+                    run,
+                    frame,
+                    playheads,
+                } => {
                     if self.state.playing && run == self.run {
-                        self.coming_steps.push_back((frame, step));
+                        self.coming_steps.push_back((frame, playheads));
                     }
                 }
                 Report::Hit(hit) => self.hits.push(hit),
             }
         }
-        while let Some(&(frame, step)) = self.coming_steps.front()
+        while let Some(&(frame, playheads)) = self.coming_steps.front()
             && frame <= heard
         {
-            self.state.playhead = Some(step);
+            self.state.playheads = Some(playheads);
             self.coming_steps.pop_front();
         }
     }
@@ -127,8 +168,15 @@ impl Controller {
         std::mem::take(&mut self.hits)
     }
 
-    fn clear_playhead(&mut self) {
-        self.state.playhead = None;
+    fn edit_step(&mut self, track: usize, step: usize, edit: impl FnOnce(&mut Step)) {
+        let to = &mut self.state.pattern.tracks[track].steps[step];
+        edit(to);
+        let to = *to;
+        self.send(Command::SetStep { track, step, to });
+    }
+
+    fn clear_playheads(&mut self) {
+        self.state.playheads = None;
         self.coming_steps.clear();
     }
 

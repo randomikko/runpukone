@@ -82,6 +82,16 @@ fn the_sound_is_the_same_at_any_buffer_size() {
             .track_steps(TOM, &[9, 10])
             .track_steps(RIMSHOT, &[3, 11])
             .track_steps(COWBELL, &[0, 1])
+            .act(SetVelocity {
+                track: SNARE,
+                step: 5,
+                velocity: 40,
+            })
+            .act(SetTrackLength {
+                track: TOM,
+                length: 11,
+            })
+            .act(SetSwing(58.0))
             .act(SetTempo(173.0))
             .act(Play)
             .render(100_000);

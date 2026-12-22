@@ -9,7 +9,7 @@ mod rimshot;
 mod snare;
 mod tom;
 
-use crate::{CLOSED_HAT, OPEN_HAT, TRACKS};
+use crate::{CLOSED_HAT, DEFAULT_VELOCITY, OPEN_HAT, TRACKS};
 use clap::Clap;
 use cowbell::Cowbell;
 use dsp::{Decay, Noise};
@@ -45,11 +45,11 @@ impl Voices {
         ])
     }
 
-    pub fn strike(&mut self, track: usize) {
+    pub fn strike(&mut self, track: usize, velocity: u8) {
         if track == CLOSED_HAT {
             self.0[OPEN_HAT].cut_off();
         }
-        self.0[track].strike();
+        self.0[track].strike(gain(velocity));
     }
 
     pub fn next_sample(&mut self) -> f64 {
@@ -57,8 +57,14 @@ impl Voices {
     }
 }
 
+/// How much louder or quieter a velocity is than the default one. Loudness
+/// follows the square of velocity, which makes 127 an accent of about 4 dB.
+fn gain(velocity: u8) -> f64 {
+    (f64::from(velocity) / f64::from(DEFAULT_VELOCITY)).powi(2)
+}
+
 trait Voice: Send {
-    fn strike(&mut self);
+    fn strike(&mut self, gain: f64);
     /// Ends the sound quickly, but not so abruptly that it clicks.
     fn cut_off(&mut self);
     fn next_sample(&mut self) -> f64;
@@ -68,7 +74,8 @@ struct Struck<S> {
     sample_rate: f64,
     level: f64,
     noise: Noise,
-    current: Option<S>,
+    /// The latest strike and its gain.
+    current: Option<(S, f64)>,
     /// Whether `current` has yet to give its first sample.
     unheard: bool,
     /// Strikes that were cut off, newest first, fading out so they don't
@@ -90,26 +97,26 @@ impl<S: Sound> Struck<S> {
 }
 
 impl<S: Sound> Voice for Struck<S> {
-    fn strike(&mut self) {
+    fn strike(&mut self, gain: f64) {
         self.cut_off();
-        self.current = Some(S::new(self.sample_rate, self.noise.split()));
+        self.current = Some((S::new(self.sample_rate, self.noise.split()), gain));
         self.unheard = true;
     }
 
     fn cut_off(&mut self) {
-        if let Some(old) = self.current.take()
+        if let Some((old, gain)) = self.current.take()
             && !self.unheard
         {
             self.fading.rotate_right(1);
-            self.fading[0] = Some((old, Decay::new(1.0, 0.0015, self.sample_rate)));
+            self.fading[0] = Some((old, Decay::new(gain, 0.0015, self.sample_rate)));
         }
     }
 
     fn next_sample(&mut self) -> f64 {
         self.unheard = false;
         let mut sum = 0.0;
-        if let Some(sound) = &mut self.current {
-            sum += sound.next_sample();
+        if let Some((sound, gain)) = &mut self.current {
+            sum += sound.next_sample() * *gain;
             if sound.is_over() {
                 self.current = None;
             }

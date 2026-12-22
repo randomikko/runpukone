@@ -56,7 +56,7 @@ fn the_project_and_playback_state_survive_a_move() {
         .act(Play)
         .render(4000);
     let before = rig.controller.state().clone();
-    assert_eq!((before.playing, before.playhead), (true, Some(1)));
+    assert_eq!((before.playing, before.playheads), (true, Some([1; 8])));
 
     rig.renderer.set_sample_rate(96_000.0);
     rig.render(1);
@@ -70,4 +70,38 @@ fn the_project_and_playback_state_survive_a_move() {
     rig.hits.clear();
     rig.act(Play).render(18_001);
     assert_eq!(rig.hit_frames(), [5000, 23_000]);
+}
+
+#[test]
+fn velocity_track_length_and_swing_survive_a_move() {
+    for playing in [false, true] {
+        let mut rig = Rig::with_block(48_000.0, 1000);
+        rig.steps(&[0, 1])
+            .act(SetVelocity {
+                track: 0,
+                step: 1,
+                velocity: 33,
+            })
+            .act(SetTrackLength {
+                track: 0,
+                length: 2,
+            })
+            .act(SetSwing(75.0));
+        if playing {
+            rig.act(Play);
+        }
+        rig.render(1000);
+        let before = rig.controller.state().clone();
+        rig.renderer.set_sample_rate(96_000.0);
+        rig.render(1000);
+        assert_eq!(*rig.controller.state(), before);
+
+        rig.hits.clear();
+        rig.act(Play).render(42_001);
+        let hits: Vec<_> = rig.hits.iter().map(|h| (h.frame, h.velocity)).collect();
+        assert_eq!(
+            hits,
+            [(2000, 100), (20_000, 33), (26_000, 100), (44_000, 33)]
+        );
+    }
 }

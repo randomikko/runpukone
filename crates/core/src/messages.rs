@@ -1,3 +1,6 @@
+use crate::TRACKS;
+use crate::pattern::Step;
+
 /// What the controller tells the renderer.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Command {
@@ -7,10 +10,15 @@ pub(crate) enum Command {
     },
     Stop,
     SetTempo(f64),
+    SetSwing(f64),
     SetStep {
         track: usize,
         step: usize,
-        on: bool,
+        to: Step,
+    },
+    SetTrackLength {
+        track: usize,
+        length: usize,
     },
     PlayVoice {
         track: usize,
@@ -20,7 +28,12 @@ pub(crate) enum Command {
 /// What the renderer tells the controller.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Report {
-    StepStarted { run: u64, frame: u64, step: usize },
+    StepStarted {
+        run: u64,
+        frame: u64,
+        /// The step that each track is now on.
+        playheads: [usize; TRACKS],
+    },
     Hit(Hit),
 }
 
@@ -32,4 +45,5 @@ pub struct Hit {
     pub track: usize,
     /// The step that held the hit, or `None` if the voice was played by hand.
     pub step: Option<usize>,
+    pub velocity: u8,
 }

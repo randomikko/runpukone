@@ -146,7 +146,7 @@ fn steps_can_be_changed_while_playing() {
 #[test]
 fn the_playhead_follows_what_is_heard_rather_than_what_is_rendered() {
     let mut rig = Rig::with_block(48_000.0, 500);
-    assert_eq!(rig.controller.state().playhead, None);
+    assert_eq!(rig.controller.state().playheads, None);
     rig.act(Play);
     // Render well ahead, as an audio device with latency does.
     let (mut left, mut right) = (vec![0.0; 20_000], vec![0.0; 20_000]);
@@ -154,14 +154,14 @@ fn the_playhead_follows_what_is_heard_rather_than_what_is_rendered() {
     for (heard, playhead) in [(0, 0), (5_999, 0), (6_000, 1), (12_500, 2)] {
         rig.controller.update(heard);
         assert_eq!(
-            rig.controller.state().playhead,
-            Some(playhead),
+            rig.controller.state().playheads,
+            Some([playhead; 8]),
             "at frame {heard}"
         );
     }
     rig.act(Stop);
     assert!(!rig.controller.state().playing);
-    assert_eq!(rig.controller.state().playhead, None);
+    assert_eq!(rig.controller.state().playheads, None);
 }
 
 #[test]
@@ -182,5 +182,5 @@ fn the_playhead_forgets_the_previous_run_when_restarted() {
     rig.renderer.render(&mut left, &mut right);
     rig.act(Stop).act(Play);
     rig.controller.update(20_000);
-    assert_eq!(rig.controller.state().playhead, None);
+    assert_eq!(rig.controller.state().playheads, None);
 }
