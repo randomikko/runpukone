@@ -418,6 +418,30 @@ fn work_restored_after_a_crash_survives_a_move() {
 }
 
 #[test]
+fn heard_hits_go_on_being_reported_after_a_move_to_another_output() {
+    // Another sample rate halfway through step 2, and a longer latency, so that
+    // what is heard falls back by 4000 frames.
+    let heard = |rig: &Rig| {
+        let hits = (0..3).filter_map(|step| rig.controller.heard_hit(0, step));
+        hits.map(|hit| hit.since).collect::<Vec<_>>()
+    };
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.latency = 100;
+    rig.steps(&[0, 1, 2]).act(Play).render(9100);
+    assert_eq!(heard(&rig), [9000, 3000]);
+    rig.renderer.set_sample_rate(96_000.0);
+    rig.latency = 4100;
+    // No hit is taken back, heard anew or older than it was before.
+    rig.render(100);
+    assert_eq!(heard(&rig), [9000, 3000]);
+    rig.render(5000);
+    assert_eq!(heard(&rig), [14_000, 8000]);
+    // Of step 2, 2900 frames were left at 48 kHz, which makes 5800 at 96 kHz.
+    rig.render(4800);
+    assert_eq!(heard(&rig), [18_800, 12_800, 0]);
+}
+
+#[test]
 fn the_longest_echo_fits_after_a_move() {
     // A half note at the slowest tempo lasts 12 seconds.
     let set_up = |rig: &mut Rig| {

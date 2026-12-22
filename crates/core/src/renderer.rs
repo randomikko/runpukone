@@ -209,7 +209,9 @@ impl Renderer {
                     if let Some(step) = instead_of {
                         self.sequencer.skip(track, step);
                     }
-                    self.hit(track, None, velocity);
+                    let recorded_on = instead_of
+                        .map(|step| (step.pattern, self.sequencer.step_on_track(track, step)));
+                    self.hit(track, None, velocity, recorded_on);
                 }
                 Command::SetKnob { track, knob, value } => {
                     self.kit.set(track, knob, value);
@@ -283,22 +285,37 @@ impl Renderer {
             if let Some((step, velocity)) = self.sequencer.hit(track)
                 && !replaced
             {
-                self.hit(track, Some(step), velocity);
+                let place = (self.sequencer.pattern(), step);
+                self.hit(track, Some(step), velocity, Some(place));
             }
         }
     }
 
-    fn hit(&mut self, track: usize, step: Option<usize>, velocity: u8) {
+    /// Strikes a voice. `place` is the pattern and the step that the hit belongs
+    /// to, whether it comes from there or is being recorded there.
+    fn hit(
+        &mut self,
+        track: usize,
+        step: Option<usize>,
+        velocity: u8,
+        place: Option<(usize, usize)>,
+    ) {
+        let audible = self.silencing.is_audible(track);
         // A closed hi-hat that nobody hears shouldn't be noticed in the open one.
-        if track == CLOSED_HAT && self.silencing.is_audible(CLOSED_HAT) {
+        if track == CLOSED_HAT && audible {
             self.voices.cut_off(OPEN_HAT);
         }
         self.voices.strike(track, velocity);
-        let _ = self.reports.push(Report::Hit(Hit {
-            frame: self.frame,
-            track,
-            step,
-            velocity,
-        }));
+        let _ = self.reports.push(Report::Hit {
+            hit: Hit {
+                frame: self.frame,
+                track,
+                step,
+                velocity,
+            },
+            run: self.run,
+            project: self.project,
+            heard_on: place.filter(|_| audible),
+        });
     }
 }

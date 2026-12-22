@@ -6,6 +6,7 @@ use rtrb::{Consumer, Producer};
 
 use crate::demo;
 use crate::effects::{DRIVE_RANGE, Delay, Effects, Reverb, Sends};
+use crate::heard_hits::{HeardHit, HeardHits, StepHit};
 use crate::history::History;
 use crate::kit::Knob;
 use crate::messages::{COMMANDS, Command, Hit, Report, RunStep};
@@ -172,6 +173,7 @@ pub struct Controller {
     unsent: VecDeque<Vec<Command>>,
     reports: Consumer<Report>,
     hits: Vec<Hit>,
+    heard_hits: HeardHits,
     /// The latest step to have been heard in this run.
     heard_step: Option<StartedStep>,
     /// Steps that have been rendered but not heard yet.
@@ -202,6 +204,7 @@ impl Controller {
             unsent: VecDeque::new(),
             reports,
             hits: Vec::new(),
+            heard_hits: HeardHits::new(),
             heard_step: None,
             coming_steps: VecDeque::new(),
             next_frame: 0,
@@ -232,7 +235,7 @@ impl Controller {
     pub fn apply(&mut self, action: Action) {
         match action {
             Action::Play => {
-                self.clear_playheads();
+                self.forget_heard();
                 self.run += 1;
                 self.state.playing = true;
                 self.hear_pattern(self.chosen);
@@ -242,7 +245,7 @@ impl Controller {
                 });
             }
             Action::Stop => {
-                self.clear_playheads();
+                self.forget_heard();
                 self.state.playing = false;
                 self.state.recording = false;
                 self.state.playing_pattern = None;
@@ -468,7 +471,24 @@ impl Controller {
                         self.next_frame = next_frame;
                     }
                 }
-                Report::Hit(hit) => self.hits.push(hit),
+                Report::Hit {
+                    hit,
+                    run,
+                    project,
+                    heard_on,
+                } => {
+                    self.hits.push(hit);
+                    if let Some((pattern, step)) = heard_on
+                        && (run, project) == (self.run, self.project)
+                    {
+                        self.heard_hits.push(StepHit {
+                            frame: hit.frame,
+                            pattern,
+                            track: hit.track,
+                            step,
+                        });
+                    }
+                }
             }
         }
         self.heard = heard;
@@ -479,6 +499,7 @@ impl Controller {
             self.hear_pattern(started.step.pattern);
             self.coming_steps.pop_front();
         }
+        self.heard_hits.update(heard);
     }
 
     /// The patterns that undo and redo have changed since the last call, apart
@@ -491,6 +512,21 @@ impl Controller {
     /// The hits reported since the last call.
     pub fn take_hits(&mut self) -> Vec<Hit> {
         std::mem::take(&mut self.hits)
+    }
+
+    /// The latest hit of a step in the shown pattern to have been heard since
+    /// playback started. `None` if that pattern isn't playing, if the step no
+    /// longer holds a hit, or if its track is silenced by mute or solo.
+    pub fn heard_hit(&self, track: usize, step: usize) -> Option<HeardHit> {
+        let shown = self.state.pattern;
+        let on_track = &self.state.shown_pattern().tracks[track];
+        // It may have been turned off or left outside the track since.
+        let has_hit = on_track.steps[step].on && step < on_track.length;
+        let audible = self.state.project.silencing.is_audible(track);
+        if !has_hit || !audible || self.state.playing_pattern != Some(shown) {
+            return None;
+        }
+        self.heard_hits.get(shown, track, step)
     }
 
     /// Changes to another project, telling the renderer only what differs.
@@ -703,6 +739,8 @@ impl Controller {
         for started in self.coming_steps.iter_mut().chain(&mut self.heard_step) {
             started.step.pattern = FIRST_PATTERN;
         }
+        // Their steps were the old project's.
+        self.heard_hits.clear();
         self.state.following = true;
         if self.state.playing {
             self.hear_pattern(FIRST_PATTERN);
@@ -717,10 +755,11 @@ impl Controller {
         self.send_batch();
     }
 
-    fn clear_playheads(&mut self) {
+    fn forget_heard(&mut self) {
         self.heard_step = None;
         self.state.playheads = None;
         self.coming_steps.clear();
+        self.heard_hits.clear();
     }
 
     /// Adds a command to those that [`Self::send_batch`] will send.

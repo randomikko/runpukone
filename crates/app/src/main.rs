@@ -3,6 +3,7 @@ mod dialogs;
 mod export;
 mod files;
 mod icon;
+mod motion;
 mod quit;
 mod ui;
 

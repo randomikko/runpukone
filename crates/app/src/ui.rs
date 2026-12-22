@@ -8,6 +8,7 @@ mod effects;
 mod grid;
 mod keys;
 mod knobs;
+mod light;
 pub mod look;
 mod patterns;
 mod status;

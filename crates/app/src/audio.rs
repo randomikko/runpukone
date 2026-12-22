@@ -85,6 +85,12 @@ impl AudioOutput {
         (clock.frame as f64 + (ahead - behind) * clock.sample_rate).max(0.0) as u64
     }
 
+    /// How many of the frames in [`Self::heard_frame`] last a second.
+    pub fn sample_rate(&self) -> f64 {
+        self.clock
+            .map_or(INITIAL_SAMPLE_RATE, |clock| clock.sample_rate)
+    }
+
     /// Why there is no sound at the moment, if there isn't.
     pub fn problem(&self) -> Option<String> {
         self.shared.problem.lock().unwrap().clone()

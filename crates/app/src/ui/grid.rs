@@ -10,10 +10,12 @@ use runpukone_core::{
 
 use super::App;
 use super::keys::{SELECT_KEYS, VOICES};
+use super::light::brightness;
 use super::look::{
     ACCENT, ACCENT_DIM, CONTROL, CORNERS, Choice, GAP, LIGHT, Lit, PANEL, TEXT, TEXT_DIM, choose,
     draw_button, draw_focus, strong,
 };
+use crate::motion;
 
 /// A step that is off. Beats 2 and 4 are a little lighter, so the bar can be
 /// read at a glance.
@@ -24,6 +26,10 @@ const INACTIVE: Color32 = Color32::from_rgb(0x33, 0x36, 0x3d);
 /// What the accent colours become on a track that can't be heard.
 const SILENT: Color32 = Color32::from_rgb(0x74, 0x77, 0x7f);
 const SILENT_DIM: Color32 = Color32::from_rgb(0x48, 0x4b, 0x52);
+/// What the accent colours become on a step when its hit is heard. Still orange,
+/// so that it can't be mistaken for something chosen.
+const ACCENT_LIT: Color32 = Color32::from_rgb(0xff, 0xd2, 0xa8);
+const ACCENT_DIM_LIT: Color32 = Color32::from_rgb(0xb8, 0x5f, 0x38);
 
 const HEADER_HEIGHT: f32 = 16.0;
 const ROW_GAP: f32 = 6.0;
@@ -62,14 +68,16 @@ impl App {
     pub(super) fn grid(&mut self, ui: &mut Ui, height: f32) {
         ui.spacing_mut().item_spacing.y = ROW_GAP;
         header(ui);
+        let lights = !motion::is_reduced();
         let rows = height - HEADER_HEIGHT - ROW_GAP * TRACKS as f32;
         let row = (rows / TRACKS as f32).floor().clamp(32.0, 64.0);
         for track in 0..TRACKS {
-            self.track(ui, track, row);
+            self.track(ui, track, row, lights);
         }
     }
 
-    fn track(&mut self, ui: &mut Ui, track: usize, height: f32) {
+    /// One track. `lights` says whether its steps light up when they are heard.
+    fn track(&mut self, ui: &mut Ui, track: usize, height: f32, lights: bool) {
         let (name, key) = VOICES[track];
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
@@ -128,12 +136,14 @@ impl App {
                     let label = format!("{name} step {}", step + 1);
                     WidgetInfo::selected(Role::CheckBox, true, on, label)
                 });
+                let hit = self.controller.heard_hit(track, step).filter(|_| lights);
                 let look = StepLook {
                     step: settings,
                     alternate: step / 4 % 2 == 1,
                     active: step < state.shown_pattern().tracks[track].length,
                     audible,
                     playing: state.playheads.is_some_and(|at| at[track] == step),
+                    light: hit.map_or(0.0, |hit| brightness(hit, self.output.sample_rate())),
                     shown: dragged.then_some(self.drag_sets),
                 };
                 draw_step(ui, &response, &look);
@@ -393,13 +403,16 @@ struct StepLook {
     /// Whether the track can be heard.
     audible: bool,
     playing: bool,
+    /// How brightly it is lit by its latest hit, from 0 to 1.
+    light: f32,
     /// The value being dragged, shown as a number.
     shown: Option<StepValue>,
 }
 
 /// A step that is on is filled up to its velocity, cut into as many slices as
 /// the ratchet has hits, and has its probability written below if that isn't
-/// 100%. A step beyond the track length is only an outline.
+/// 100%. It is brighter while it is lit. A step beyond the track length is only
+/// an outline.
 fn draw_step(ui: &Ui, response: &Response, look: &StepLook) {
     const NUMBER_HEIGHT: f32 = 14.0;
     let painter = ui.painter();
@@ -411,6 +424,9 @@ fn draw_step(ui: &Ui, response: &Response, look: &StepLook) {
         (false, true) => (ACCENT_DIM, PANEL),
         (false, false) => (SILENT_DIM, PANEL),
     };
+    // Both parts get brighter by as much, so that the velocity can be read.
+    let full = full.lerp_to_gamma(ACCENT_LIT, look.light);
+    let dim = dim.lerp_to_gamma(ACCENT_DIM_LIT, look.light);
     let probability = look.step.probability;
     // A value being dragged takes its place.
     let numbered = look.step.on && look.shown.is_none() && probability < *PROBABILITY_RANGE.end();

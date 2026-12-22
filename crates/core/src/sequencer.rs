@@ -155,6 +155,16 @@ impl Sequencer {
         self.playing
     }
 
+    /// The pattern being played.
+    pub fn pattern(&self) -> usize {
+        self.pattern
+    }
+
+    /// Which of its steps a track is on when `at` plays.
+    pub fn step_on_track(&self, track: usize, at: RunStep) -> usize {
+        at.on_track(&self.patterns[at.pattern].tracks[track])
+    }
+
     /// The frame at which the next step starts, or would if playing.
     pub fn next_step_frame(&self) -> u64 {
         self.tick_frame(self.next_tick.next_multiple_of(TICKS))

@@ -11,6 +11,7 @@ mod drive;
 mod effects;
 mod export;
 mod glide;
+mod heard_hits;
 mod history;
 mod kit;
 mod master;
@@ -33,6 +34,7 @@ pub use effects::{
     DRIVE_RANGE, Delay, EFFECT_RANGE, Effects, FEEDBACK_RANGE, NoteLength, Reverb, Sends,
 };
 pub use export::{Export, ExportError, ExportSettings, Exported, WhichFiles};
+pub use heard_hits::HeardHit;
 pub use kit::{Kit, Knob};
 pub use master::LIMITER_CEILING;
 pub use messages::Hit;

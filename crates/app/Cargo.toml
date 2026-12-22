@@ -10,9 +10,11 @@ cpal = "0.18"
 eframe = "0.38"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "NSAccessibility",
     "NSApplication",
     "NSResponder",
     "NSWindow",
+    "NSWorkspace",
 ] }
 rfd = { version = "0.17", default-features = false }
 rtrb = "0.4"

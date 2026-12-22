@@ -114,11 +114,16 @@ pub(crate) enum Report {
     },
     /// The step after the latest one will start at another time than was said,
     /// because the tempo or the sample rate has changed.
-    NextStepMoved {
+    NextStepMoved { run: u64, next_frame: u64 },
+    Hit {
+        hit: Hit,
         run: u64,
-        next_frame: u64,
+        project: u64,
+        /// The pattern and the step on its grid that the hit belongs to, unless
+        /// the track can't be heard. A hit played by hand has one if it is
+        /// recorded.
+        heard_on: Option<(usize, usize)>,
     },
-    Hit(Hit),
 }
 
 /// A voice being struck.
