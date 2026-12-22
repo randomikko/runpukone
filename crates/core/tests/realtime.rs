@@ -6,6 +6,7 @@ use runpukone_core::Action::*;
 use runpukone_core::{Autosave, Delay, Knob, NoteLength, PATTERNS, Reverb, Sends};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::time::Duration;
 
 struct Counting;
 
@@ -66,7 +67,7 @@ fn rendering_neither_allocates_nor_frees_memory() {
     let (mut left, mut right) = (vec![0.0; 512], vec![0.0; 512]);
     rig.all_steps().act(Play);
     let folder = tempfile::tempdir().unwrap();
-    let mut autosave = Autosave::start(folder.path(), || ());
+    let mut autosave = Autosave::start(folder.path(), Duration::from_secs(2), || ());
     let mut count = 0;
     for i in 0..2000 {
         rig.act(SetTempo(10.0 + (i * 7 % 391) as f64))
@@ -139,7 +140,7 @@ fn rendering_neither_allocates_nor_frees_memory() {
             // As after a crash.
             20 => {
                 drop(autosave);
-                autosave = Autosave::start(folder.path(), || ());
+                autosave = Autosave::start(folder.path(), Duration::from_secs(2), || ());
                 autosave.restore(&mut rig.controller);
             }
             _ => {}

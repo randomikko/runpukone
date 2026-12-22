@@ -23,7 +23,7 @@ impl App {
         Self {
             rig: Rig::new(48_000.0),
             path: None,
-            autosave: Autosave::start(folder, || ()),
+            autosave: Autosave::start(folder, Duration::from_secs(2), || ()),
         }
     }
 

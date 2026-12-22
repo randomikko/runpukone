@@ -4,6 +4,7 @@ mod common;
 use common::Rig;
 use runpukone_core::Action::*;
 use runpukone_core::{Autosave, Delay, Knob, LIMITER_CEILING, NoteLength, Reverb, Sends};
+use std::time::Duration;
 
 #[test]
 fn the_beat_carries_on_in_tempo_from_the_middle_of_a_step() {
@@ -404,12 +405,12 @@ fn work_restored_after_a_crash_survives_a_move() {
             track: 0,
             length: 2,
         });
-    Autosave::start(folder.path(), || ()).follow(&crashed.controller, None);
+    Autosave::start(folder.path(), Duration::ZERO, || ()).follow(&crashed.controller, None);
 
     // As at launch: restored first, and then the output turns out to have
     // another rate.
     let mut rig = Rig::with_block(48_000.0, 1000);
-    Autosave::start(folder.path(), || ()).restore(&mut rig.controller);
+    Autosave::start(folder.path(), Duration::ZERO, || ()).restore(&mut rig.controller);
     rig.renderer.set_sample_rate(96_000.0);
     rig.act(Play).render(12_001);
     assert_eq!(rig.hit_frames(), [0, 6000, 12_000]);

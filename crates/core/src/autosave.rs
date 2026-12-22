@@ -14,10 +14,6 @@ use std::time::{Duration, Instant};
 use crate::controller::Controller;
 use crate::recovery::{self, Leftover, Slot, Work};
 
-/// The shortest time between two copies. The first change after a save is
-/// copied at once.
-const INTERVAL: Duration = Duration::from_secs(2);
-
 pub struct Autosave {
     folder: PathBuf,
     leftover: Option<Leftover>,
@@ -49,13 +45,17 @@ struct Task {
 impl Autosave {
     /// Looks for work left by a crash in `folder`, where recovery files are
     /// kept. Nothing can go wrong here that would stop the app from starting.
+    ///
+    /// `interval` is the shortest time between two copies, and between two tries
+    /// if one can't be written. The first change after a save is copied at once.
     /// `on_change` is called when [`Self::problem`] may have changed.
-    pub fn start(folder: &Path, on_change: impl Fn() + Send + 'static) -> Self {
+    pub fn start(folder: &Path, interval: Duration, on_change: impl Fn() + Send + 'static) -> Self {
         let shared = Arc::new(Shared::default());
         let writer = Writer {
             folder: folder.to_owned(),
             slot: None,
             shared: shared.clone(),
+            interval,
             on_change,
         };
         let (leftover, lost) = recovery::find(folder);
@@ -170,6 +170,7 @@ struct Writer<F> {
     /// This copy of the app's recovery file, once it has needed one.
     slot: Option<Slot>,
     shared: Arc<Shared>,
+    interval: Duration,
     on_change: F,
 }
 
@@ -201,7 +202,7 @@ impl<F: Fn()> Writer<F> {
             drop(task);
 
             let result = self.keep(work.as_ref(), adopted);
-            wait_until = Instant::now() + INTERVAL;
+            wait_until = Instant::now() + self.interval;
             written = result.is_ok().then_some(work);
             self.report(result.err().map(|error| error.to_string()));
             if closing {

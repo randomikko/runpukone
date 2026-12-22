@@ -15,6 +15,7 @@ mod status;
 mod transport;
 
 use std::path::Path;
+use std::time::Duration;
 
 use eframe::egui::{self, Id, Key, Margin, Ui, Vec2, vec2};
 use runpukone_core::{Action, Autosave, Controller};
@@ -33,6 +34,8 @@ use transport::MenuChoice;
 
 /// Fits a 13-inch MacBook with the Dock showing.
 pub const WINDOW_SIZE: Vec2 = vec2(960.0, 738.0);
+/// The shortest time between two copies of unsaved work.
+const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(2);
 const MARGIN: Margin = Margin {
     left: 20,
     right: 20,
@@ -66,7 +69,9 @@ impl App {
         let (output, mut controller) = AudioOutput::start(move || repaint.request_repaint());
         controller.load_demo();
         let repaint = ctx.clone();
-        let autosave = Autosave::start(recovery_folder, move || repaint.request_repaint());
+        let autosave = Autosave::start(recovery_folder, AUTOSAVE_INTERVAL, move || {
+            repaint.request_repaint();
+        });
         quit::watch(ctx);
         Self {
             controller,
