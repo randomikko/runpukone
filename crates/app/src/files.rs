@@ -4,11 +4,11 @@
 use std::path::{Path, PathBuf};
 use std::task::Poll;
 
-use eframe::egui::{self, Key, Modifiers, RichText, ViewportCommand, vec2};
+use eframe::egui::{self, Key, Modifiers, ViewportCommand};
 use runpukone_core::{Autosave, Controller};
 
 use crate::dialogs::{self, Choice};
-use crate::ui::look::{ACCENT, LIGHT, PANEL, strong};
+use crate::modal;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -18,6 +18,13 @@ pub enum Request {
     Save,
     SaveAs,
     Quit,
+}
+
+/// What saving, opening and asking about it need from the rest of the app.
+pub struct Surroundings<'a> {
+    pub controller: &'a mut Controller,
+    pub ctx: &'a egui::Context,
+    pub frame: &'a eframe::Frame,
 }
 
 pub struct Files {
@@ -132,57 +139,41 @@ impl Files {
     }
 
     /// Does what was asked, or first asks what to do with unsaved changes.
-    pub fn request(
-        &mut self,
-        request: Request,
-        controller: &mut Controller,
-        ctx: &egui::Context,
-        frame: &eframe::Frame,
-    ) {
+    pub fn request(&mut self, request: Request, around: &mut Surroundings) {
         if self.dialog.is_some() {
             return;
         }
         match request {
-            Request::Save => self.save(None, controller, ctx, frame),
-            Request::SaveAs => self.ask_where_to_save(None, frame),
+            Request::Save => self.save(None, around),
+            Request::SaveAs => self.ask_where_to_save(None, around.frame),
             Request::New | Request::Open | Request::Quit => {
-                if controller.has_unsaved_changes() {
+                if around.controller.has_unsaved_changes() {
                     self.message = Some(Message::Unsaved(request));
                     // So that the keys answer the question.
-                    ctx.memory_mut(|memory| memory.stop_text_input());
-                    ctx.request_repaint();
+                    around.ctx.memory_mut(|memory| memory.stop_text_input());
+                    around.ctx.request_repaint();
                 } else {
-                    self.carry_out(request, controller, ctx, frame);
+                    self.carry_out(request, around);
                 }
             }
         }
     }
 
     /// Keeps the window open if closing it would lose unsaved changes.
-    pub fn handle_closing(
-        &mut self,
-        controller: &mut Controller,
-        ctx: &egui::Context,
-        frame: &eframe::Frame,
-    ) {
-        let closing = ctx.input(|input| input.viewport().close_requested());
-        if closing && !self.quitting && controller.has_unsaved_changes() {
-            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.request(Request::Quit, controller, ctx, frame);
+    pub fn handle_closing(&mut self, around: &mut Surroundings) {
+        let closing = around.ctx.input(|input| input.viewport().close_requested());
+        if closing && !self.quitting && around.controller.has_unsaved_changes() {
+            around.ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.request(Request::Quit, around);
         }
     }
 
     /// Does what an open file dialog was for, once a file has been chosen.
-    pub fn follow_dialog(
-        &mut self,
-        controller: &mut Controller,
-        ctx: &egui::Context,
-        frame: &eframe::Frame,
-    ) {
+    pub fn follow_dialog(&mut self, around: &mut Surroundings) {
         let Some((choice, _)) = &mut self.dialog else {
             return;
         };
-        let Poll::Ready(path) = dialogs::poll(choice, ctx) else {
+        let Poll::Ready(path) = dialogs::poll(choice, around.ctx) else {
             return;
         };
         let purpose = self.dialog.take().map(|(_, purpose)| purpose);
@@ -191,7 +182,7 @@ impl Files {
             return;
         };
         match purpose {
-            Purpose::Open => match controller.open(&path) {
+            Purpose::Open => match around.controller.open(&path) {
                 Ok(()) => self.path = Some(path),
                 Err(error) => {
                     self.message = Some(Message::Notice {
@@ -200,43 +191,33 @@ impl Files {
                     });
                 }
             },
-            Purpose::Save { then } => self.save_as(path, then, controller, ctx, frame),
+            Purpose::Save { then } => self.save_as(path, then, around),
         }
     }
 
     /// Goes ahead with New, Open or Quit, whatever that does to the changes.
-    fn carry_out(
-        &mut self,
-        request: Request,
-        controller: &mut Controller,
-        ctx: &egui::Context,
-        frame: &eframe::Frame,
-    ) {
+    fn carry_out(&mut self, request: Request, around: &mut Surroundings) {
         match request {
             Request::New => {
-                controller.new_project();
+                around.controller.new_project();
                 self.path = None;
                 self.placeholder = "Untitled";
             }
-            Request::Open => self.dialog = Some((dialogs::file_to_open(frame), Purpose::Open)),
+            Request::Open => {
+                self.dialog = Some((dialogs::file_to_open(around.frame), Purpose::Open))
+            }
             Request::Quit => {
                 self.quitting = true;
-                ctx.send_viewport_cmd(ViewportCommand::Close);
+                around.ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             Request::Save | Request::SaveAs => unreachable!("saving loses nothing"),
         }
     }
 
-    fn save(
-        &mut self,
-        then: Option<Request>,
-        controller: &mut Controller,
-        ctx: &egui::Context,
-        frame: &eframe::Frame,
-    ) {
+    fn save(&mut self, then: Option<Request>, around: &mut Surroundings) {
         match self.path.clone() {
-            Some(path) => self.save_as(path, then, controller, ctx, frame),
-            None => self.ask_where_to_save(then, frame),
+            Some(path) => self.save_as(path, then, around),
+            None => self.ask_where_to_save(then, around.frame),
         }
     }
 
@@ -245,19 +226,12 @@ impl Files {
         self.dialog = Some((choice, Purpose::Save { then }));
     }
 
-    fn save_as(
-        &mut self,
-        path: PathBuf,
-        then: Option<Request>,
-        controller: &mut Controller,
-        ctx: &egui::Context,
-        frame: &eframe::Frame,
-    ) {
-        match controller.save(&path) {
+    fn save_as(&mut self, path: PathBuf, then: Option<Request>, around: &mut Surroundings) {
+        match around.controller.save(&path) {
             Ok(()) => {
                 self.path = Some(path);
                 if let Some(request) = then {
-                    self.carry_out(request, controller, ctx, frame);
+                    self.carry_out(request, around);
                 }
             }
             Err(error) => {
@@ -272,12 +246,8 @@ impl Files {
     }
 
     /// Shows the message, if there is one, and acts on the answer.
-    pub fn show_message(
-        &mut self,
-        controller: &mut Controller,
-        ctx: &egui::Context,
-        frame: &eframe::Frame,
-    ) {
+    pub fn show_message(&mut self, around: &mut Surroundings) {
+        let ctx = around.ctx;
         let (title, details, buttons): (_, _, &[_]) = match &self.message {
             None => return,
             Some(Message::Leftover) => {
@@ -286,14 +256,14 @@ impl Files {
                 };
                 let (title, details) = match &leftover.work.path {
                     None => (
-                        "Restore the beat you hadn't saved?".into(),
+                        "Restore the project you hadn't saved?".into(),
                         "Runpukone didn't quit normally while you were working on it.",
                     ),
                     Some(path) => (
                         format!("Restore the unsaved changes to “{}”?", name_of(path)),
                         if leftover.outdated {
                             "Runpukone didn't quit normally. The file has been saved again \
-                             since then, and saving the restored beat would replace that."
+                             since then, and saving the restored project would replace that."
                         } else {
                             "Runpukone didn't quit normally. The file itself stays as it is \
                              until you save."
@@ -330,40 +300,30 @@ impl Files {
         if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
             answer = Some(Answer::Dismiss);
         }
-        egui::Modal::new(egui::Id::unique("message"))
-            .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(20.0))
-            .show(ctx, |ui| {
-                ui.set_width(380.0);
-                ui.label(RichText::new(title).font(strong(16.0)).color(LIGHT));
-                ui.add_space(8.0);
-                ui.label(details);
-                ui.add_space(16.0);
-                ui.horizontal(|ui| {
-                    for (i, &(label, meaning)) in buttons.iter().enumerate() {
-                        let button = if i == 0 {
-                            egui::Button::new(RichText::new(label).color(PANEL)).fill(ACCENT)
-                        } else {
-                            egui::Button::new(label)
-                        };
-                        if ui.add(button.min_size(vec2(88.0, 28.0))).clicked() {
-                            answer = Some(meaning);
-                        }
+        modal::show(ctx, "message", title, |ui| {
+            ui.label(details);
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                for (i, &(label, meaning)) in buttons.iter().enumerate() {
+                    if ui.add(modal::button(label, i == 0)).clicked() {
+                        answer = Some(meaning);
                     }
-                });
+                }
             });
+        });
         let Some(answer) = answer else { return };
         match (self.message.take(), answer) {
             (Some(Message::Unsaved(request)), Answer::Save) => {
-                self.save(Some(request), controller, ctx, frame);
+                self.save(Some(request), around);
             }
             (Some(Message::Unsaved(request)), Answer::DontSave) => {
-                self.carry_out(request, controller, ctx, frame);
+                self.carry_out(request, around);
             }
             (Some(Message::Leftover), answer) => {
                 match answer {
                     Answer::Restore => {
-                        self.path = self.autosave.restore(controller);
-                        self.placeholder = "Recovered beat";
+                        self.path = self.autosave.restore(around.controller);
+                        self.placeholder = "Recovered project";
                     }
                     Answer::Discard => self.autosave.discard(),
                     _ => self.autosave.postpone(),

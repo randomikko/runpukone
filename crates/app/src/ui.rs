@@ -22,15 +22,14 @@ use runpukone_core::{Action, Autosave, Controller};
 
 use crate::audio::AudioOutput;
 use crate::export::Exporter;
-use crate::files::{Files, Request};
+use crate::files::{Files, Request, Surroundings};
 use crate::quit;
 use effects::EFFECTS_HEIGHT;
 use grid::{PressedStep, StepValue};
-use keys::{request_made, undo_keys_pressed};
+use keys::{MenuChoice, request_made, undo_keys_pressed};
 use knobs::TRACK_PANEL_HEIGHT;
 use look::{GAP, PANEL};
 use status::{FOOTER_HEIGHT, Notice};
-use transport::MenuChoice;
 
 /// Fits a 13-inch MacBook with the Dock showing.
 pub const WINDOW_SIZE: Vec2 = vec2(960.0, 738.0);
@@ -197,13 +196,21 @@ impl App {
 impl eframe::App for App {
     /// Runs before every [`Self::ui`], and also while the window can't be seen.
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.files.follow_dialog(&mut self.controller, ctx, frame);
+        self.files.follow_dialog(&mut Surroundings {
+            controller: &mut self.controller,
+            ctx,
+            frame,
+        });
         self.exporter
             .follow_dialog(&self.controller, &self.files, ctx);
-        self.files.handle_closing(&mut self.controller, ctx, frame);
+        let mut around = Surroundings {
+            controller: &mut self.controller,
+            ctx,
+            frame,
+        };
+        self.files.handle_closing(&mut around);
         if quit::was_refused() {
-            self.files
-                .request(Request::Quit, &mut self.controller, ctx, frame);
+            self.files.request(Request::Quit, &mut around);
         }
         self.follow_changes(ctx);
     }
@@ -211,13 +218,13 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.follow_playback();
         self.begin_edit(ui);
-        // Undo and requests are taken out before the widgets are drawn, but
-        // applied after they have handled what came before.
-        let mut undo_keys = undo_keys_pressed(ui);
+        // Undos, redos and requests are taken out before the widgets are drawn,
+        // but applied after they have handled what came before.
+        let mut undos = undo_keys_pressed(ui);
         let mut request = None;
         let was_asking = self.files.is_asking();
         if self.files.is_asking() || self.exporter.is_asking() {
-            undo_keys.clear();
+            undos.clear();
         } else {
             self.take_keys(ui);
             request = request_made(ui);
@@ -232,26 +239,30 @@ impl eframe::App for App {
             .inner;
         match from_menu {
             Some(MenuChoice::Request(chosen)) => request = Some(chosen),
-            Some(MenuChoice::Edit(action)) => undo_keys.push(action),
+            Some(MenuChoice::Edit(action)) => undos.push(action),
             None => {}
         }
         let lost_focus = |input: &egui::InputState| {
             let mut events = input.events.iter();
             events.any(|event| *event == egui::Event::WindowFocused(false))
         };
-        if !undo_keys.is_empty() || request.is_some() || ui.input(lost_focus) {
+        if !undos.is_empty() || request.is_some() || ui.input(lost_focus) {
             // Or the next movement would bring the undone change back, or change
             // a project that has just been opened. And if the window loses
             // focus, the release may never be reported.
             self.let_go(ui);
             ui.ctx().request_repaint();
         }
-        for action in undo_keys {
+        for action in undos {
             self.undo_or_redo(ui, action);
         }
         if let Some(request) = request {
-            self.files
-                .request(request, &mut self.controller, ui.ctx(), frame);
+            let mut around = Surroundings {
+                controller: &mut self.controller,
+                ctx: ui.ctx(),
+                frame,
+            };
+            self.files.request(request, &mut around);
         }
         if let Some(news) = self.exporter.take_news(&mut self.files) {
             self.notify(ui, news);
@@ -266,8 +277,11 @@ impl eframe::App for App {
             self.exporter
                 .show_choices(&self.controller, ui.ctx(), frame);
         }
-        self.files
-            .show_message(&mut self.controller, ui.ctx(), frame);
+        self.files.show_message(&mut Surroundings {
+            controller: &mut self.controller,
+            ctx: ui.ctx(),
+            frame,
+        });
         self.end_edit(ui);
         self.follow_changes(ui.ctx());
         if self.controller.state().playing {

@@ -13,7 +13,8 @@ use runpukone_core::{
 
 use crate::dialogs::{self, Choice};
 use crate::files::Files;
-use crate::ui::look::{ACCENT, ACCENT_DIM, LIGHT, PANEL, TEXT_DIM, strong};
+use crate::modal;
+use crate::ui::look::{ACCENT, ACCENT_DIM, LIGHT, TEXT_DIM};
 
 /// The buttons fit in a row of this height.
 const BUTTON_HEIGHT: f32 = 28.0;
@@ -151,24 +152,16 @@ impl Exporter {
         let fits = self.settings.check_length(tempo);
         let mut go_on = pressed(Key::Enter) && fits.is_ok();
         let mut cancel = pressed(Key::Escape);
-        egui::Modal::new(egui::Id::unique("export"))
-            .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(20.0))
-            .show(ctx, |ui| {
-                ui.set_width(380.0);
-                let title = format!("Export pattern {}", self.settings.pattern + 1);
-                ui.label(RichText::new(title).font(strong(16.0)).color(LIGHT));
-                ui.add_space(8.0);
-                self.choices(ui, tempo);
-                ui.add_space(16.0);
-                ui.horizontal(|ui| {
-                    let label = RichText::new("Choose folder…").color(PANEL);
-                    let button = egui::Button::new(label).fill(ACCENT);
-                    let button = button.min_size(vec2(88.0, 28.0));
-                    go_on |= ui.add_enabled(fits.is_ok(), button).clicked();
-                    let button = egui::Button::new("Cancel").min_size(vec2(88.0, 28.0));
-                    cancel |= ui.add(button).clicked();
-                });
+        let title = format!("Export pattern {}", self.settings.pattern + 1);
+        modal::show(ctx, "export", title, |ui| {
+            self.choices(ui, tempo);
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                let choose = modal::button("Choose folder…", true);
+                go_on |= ui.add_enabled(fits.is_ok(), choose).clicked();
+                cancel |= ui.add(modal::button("Cancel", false)).clicked();
             });
+        });
         if go_on {
             self.dialog = Some(dialogs::folder_for_export(frame));
         }
@@ -227,7 +220,7 @@ impl Exporter {
         ui.add_space(8.0);
         let details = match (*files, *format) {
             (WhichFiles::Mix, _) => {
-                "One WAV file at 48 kHz, with all effects. The sound rings out after the last bar."
+                "One WAV file at 48 kHz, with all effects and the tail after the last bar."
             }
             (WhichFiles::Tracks, SampleFormat::Float32) => {
                 "A folder with a WAV file at 48 kHz for each track that plays, all of the same \

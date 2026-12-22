@@ -2,25 +2,18 @@
 //! project as a whole.
 
 use eframe::egui::{
-    self, Align, Align2, Button, DragValue, FontId, Key, KeyboardShortcut, Modifiers, RichText,
-    Role, Sense, Stroke, Ui, WidgetInfo, containers::menu::MenuButton, vec2,
+    self, Align, Align2, Button, DragValue, FontId, KeyboardShortcut, Modifiers, RichText, Role,
+    Sense, Stroke, Ui, WidgetInfo, containers::menu::MenuButton, vec2,
 };
 use runpukone_core::{Action, SWING_RANGE, TEMPO_RANGE};
 
 use super::App;
+use super::keys::{FILE_COMMANDS, MenuChoice};
 use super::look::{
     ACCENT, CORNERS, GAP, Lit, PANEL, TEXT, TEXT_DIM, draw_button, draw_focus, triangle,
 };
-use crate::files::Request;
 
 const HEIGHT: f32 = 36.0;
-
-/// What has been chosen in the File menu.
-pub(super) enum MenuChoice {
-    Request(Request),
-    /// Undo or redo.
-    Edit(Action),
-}
 
 impl App {
     pub(super) fn transport(&mut self, ui: &mut Ui) -> Option<MenuChoice> {
@@ -162,35 +155,28 @@ fn labelled_slider(
 
 /// The commands that would otherwise be known only by their shortcuts.
 fn file_menu(ui: &mut Ui) -> Option<MenuChoice> {
-    const SHIFT_COMMAND: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
     let mut choice = None;
     // The space at the right is for a triangle.
     let button = Button::new("File").right_text("   ");
     let button = MenuButton::from_button(button.min_size(vec2(68.0, 28.0)));
     let (response, _) = button.ui(ui, |ui| {
         ui.set_min_width(170.0);
-        let mut item = |ui: &mut Ui, name: &str, modifiers, key, meaning| {
-            let shortcut = ui
-                .ctx()
-                .format_shortcut(&KeyboardShortcut::new(modifiers, key));
-            if ui.add(Button::new(name).shortcut_text(shortcut)).clicked() {
-                choice = Some(meaning);
+        for (i, group) in FILE_COMMANDS.into_iter().enumerate() {
+            if i > 0 {
+                ui.separator();
             }
-        };
-        for (name, modifiers, key, request) in [
-            ("New", Modifiers::COMMAND, Key::N, Request::New),
-            ("Open…", Modifiers::COMMAND, Key::O, Request::Open),
-            ("Save", Modifiers::COMMAND, Key::S, Request::Save),
-            ("Save as…", SHIFT_COMMAND, Key::S, Request::SaveAs),
-        ] {
-            item(ui, name, modifiers, key, MenuChoice::Request(request));
-        }
-        ui.separator();
-        for (name, modifiers, action) in [
-            ("Undo", Modifiers::COMMAND, Action::Undo),
-            ("Redo", SHIFT_COMMAND, Action::Redo),
-        ] {
-            item(ui, name, modifiers, Key::Z, MenuChoice::Edit(action));
+            for command in group {
+                let modifiers = match command.shift {
+                    true => Modifiers::COMMAND.plus(Modifiers::SHIFT),
+                    false => Modifiers::COMMAND,
+                };
+                let shortcut = KeyboardShortcut::new(modifiers, command.key);
+                let shortcut = ui.ctx().format_shortcut(&shortcut);
+                let item = Button::new(command.name).shortcut_text(shortcut);
+                if ui.add(item).clicked() {
+                    choice = Some(command.choice);
+                }
+            }
         }
     });
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "File"));

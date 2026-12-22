@@ -83,6 +83,73 @@ fn space_pressed(ui: &Ui) -> bool {
     })
 }
 
+/// A command of the File menu, which can also be given with its shortcut.
+pub(super) struct FileCommand {
+    pub name: &'static str,
+    pub key: Key,
+    /// Whether Shift is held as well as Cmd.
+    pub shift: bool,
+    pub choice: MenuChoice,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum MenuChoice {
+    Request(Request),
+    /// Undo or redo.
+    Edit(Action),
+}
+
+/// In the order of the menu, with a line between the groups.
+pub(super) const FILE_COMMANDS: [&[FileCommand]; 2] = [
+    &[
+        FileCommand {
+            name: "New",
+            key: Key::N,
+            shift: false,
+            choice: MenuChoice::Request(Request::New),
+        },
+        FileCommand {
+            name: "Open…",
+            key: Key::O,
+            shift: false,
+            choice: MenuChoice::Request(Request::Open),
+        },
+        FileCommand {
+            name: "Save",
+            key: Key::S,
+            shift: false,
+            choice: MenuChoice::Request(Request::Save),
+        },
+        FileCommand {
+            name: "Save as…",
+            key: Key::S,
+            shift: true,
+            choice: MenuChoice::Request(Request::SaveAs),
+        },
+    ],
+    &[
+        FileCommand {
+            name: "Undo",
+            key: Key::Z,
+            shift: false,
+            choice: MenuChoice::Edit(Action::Undo),
+        },
+        FileCommand {
+            name: "Redo",
+            key: Key::Z,
+            shift: true,
+            choice: MenuChoice::Edit(Action::Redo),
+        },
+    ],
+];
+
+/// The command that a key has together with Cmd.
+fn command_of(key: Key, shift: bool) -> Option<MenuChoice> {
+    let mut commands = FILE_COMMANDS.into_iter().flatten();
+    let command = commands.find(|command| (command.key, command.shift) == (key, shift));
+    command.map(|command| command.choice)
+}
+
 /// What a shortcut that has just been pressed asks for.
 pub(super) fn request_made(ui: &Ui) -> Option<Request> {
     ui.input(|input| {
@@ -94,11 +161,8 @@ pub(super) fn request_made(ui: &Ui) -> Option<Request> {
                 modifiers,
                 ..
             } if modifiers.command && !modifiers.ctrl && !modifiers.alt => {
-                match (key, modifiers.shift) {
-                    (Key::N, false) => Some(Request::New),
-                    (Key::O, false) => Some(Request::Open),
-                    (Key::S, false) => Some(Request::Save),
-                    (Key::S, true) => Some(Request::SaveAs),
+                match command_of(*key, modifiers.shift) {
+                    Some(MenuChoice::Request(request)) => Some(request),
                     _ => None,
                 }
             }
@@ -114,18 +178,17 @@ pub(super) fn undo_keys_pressed(ui: &Ui) -> Vec<Action> {
         let mut actions = Vec::new();
         input.events.retain(|event| match event {
             egui::Event::Key {
-                key: Key::Z,
+                key,
                 pressed: true,
                 modifiers,
                 ..
-            } if modifiers.command && !modifiers.alt => {
-                actions.push(if modifiers.shift {
-                    Action::Redo
-                } else {
-                    Action::Undo
-                });
-                false
-            }
+            } if modifiers.command && !modifiers.alt => match command_of(*key, modifiers.shift) {
+                Some(MenuChoice::Edit(action)) => {
+                    actions.push(action);
+                    false
+                }
+                _ => true,
+            },
             _ => true,
         });
         actions
