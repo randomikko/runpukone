@@ -2,17 +2,6 @@ mod common;
 use common::*;
 use runpukone_core::Action::*;
 
-fn peak(audio: &[f64]) -> f64 {
-    audio.iter().fold(0.0, |peak, s| s.abs().max(peak))
-}
-
-/// The biggest jump between two neighbouring samples.
-fn biggest_jump(audio: &[f64]) -> f64 {
-    audio
-        .windows(2)
-        .fold(0.0, |jump, w| (w[1] - w[0]).abs().max(jump))
-}
-
 #[test]
 fn nothing_sounds_until_a_kick_starts_on_its_exact_sample() {
     let mut rig = Rig::new(48_000.0);
@@ -60,14 +49,14 @@ fn the_last_kick_rings_out_after_stop() {
 fn a_kick_that_interrupts_another_does_not_click() {
     let mut single = Rig::new(48_000.0);
     single.steps(&[0]).act(Play).render(48_000);
-    let mut rolling = Rig::new(48_000.0);
-    rolling
+    let mut repeated = Rig::new(48_000.0);
+    repeated
         .steps(&(0..16).collect::<Vec<_>>())
         .act(SetTempo(233.0))
         .act(Play)
         .render(96_000);
     // Overlapping kicks may add up a little but must not jump.
-    assert!(biggest_jump(&rolling.left) < 1.3 * biggest_jump(&single.left));
+    assert!(biggest_jump(&repeated.left) < 1.3 * biggest_jump(&single.left));
 }
 
 #[test]

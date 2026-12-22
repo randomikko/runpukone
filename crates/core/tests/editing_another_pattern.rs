@@ -17,21 +17,6 @@ fn patterns(rig: &Rig) -> (usize, Option<usize>, Option<usize>) {
     (state.pattern, state.playing_pattern, state.queued)
 }
 
-/// Pattern 1 has a kick on its first step, pattern 2 a snare, and so on.
-fn one_voice_each() -> Rig {
-    let mut rig = Rig::with_block(48_000.0, 1000);
-    for track in 0..8 {
-        rig.act(ChoosePattern(track)).track_steps(track, &[0]);
-    }
-    rig.act(ChoosePattern(0));
-    rig
-}
-
-/// Which track played when.
-fn bars(rig: &Rig) -> Vec<(u64, usize)> {
-    rig.hits.iter().map(|hit| (hit.frame, hit.track)).collect()
-}
-
 #[test]
 fn another_pattern_can_be_shown_and_edited_without_changing_what_is_heard() {
     let play = |edit: bool| {

@@ -95,3 +95,35 @@ impl Rig {
         self.hits.iter().map(|h| h.frame).collect()
     }
 }
+
+/// Pattern 1 has a kick on its first step, pattern 2 a snare, and so on.
+pub fn one_voice_each() -> Rig {
+    let mut rig = Rig::with_block(48_000.0, 1000);
+    for track in 0..8 {
+        rig.act(Action::ChoosePattern(track))
+            .track_steps(track, &[0]);
+    }
+    rig.act(Action::ChoosePattern(0));
+    rig
+}
+
+/// Which track played when. After [`one_voice_each`], that tells which pattern
+/// played in each bar.
+pub fn bars(rig: &Rig) -> Vec<(u64, usize)> {
+    rig.hits.iter().map(|hit| (hit.frame, hit.track)).collect()
+}
+
+pub fn peak(audio: &[f64]) -> f64 {
+    audio.iter().fold(0.0, |peak, s| s.abs().max(peak))
+}
+
+pub fn loudness(audio: &[f64]) -> f64 {
+    (audio.iter().map(|s| s * s).sum::<f64>() / audio.len() as f64).sqrt()
+}
+
+/// The biggest jump between two neighbouring samples.
+pub fn biggest_jump(audio: &[f64]) -> f64 {
+    audio
+        .windows(2)
+        .fold(0.0, |jump, w| (w[1] - w[0]).abs().max(jump))
+}

@@ -5,7 +5,7 @@ use common::Rig;
 use runpukone_core::Action::*;
 
 /// Every step of the kick track on, at 48 kHz.
-fn rolling() -> Rig {
+fn every_step() -> Rig {
     let mut rig = Rig::with_block(48_000.0, 500);
     rig.steps(&(0..16).collect::<Vec<_>>());
     rig
@@ -41,7 +41,7 @@ fn every_second_step_is_late_by_an_exact_number_of_samples() {
 fn swing_stays_between_50_and_75_percent() {
     assert_eq!(Rig::new(48_000.0).controller.state().project.swing, 50.0);
     for (asked, swing, second_step) in [(0.0, 50.0, 6000), (99.0, 75.0, 9000)] {
-        let mut rig = rolling();
+        let mut rig = every_step();
         rig.act(SetSwing(asked)).act(SetSwing(f64::NAN)).act(Play);
         rig.render(12_000);
         assert_eq!(rig.controller.state().project.swing, swing);
@@ -75,7 +75,7 @@ fn a_tempo_change_mid_step_keeps_the_place_within_a_swung_step() {
         // Halfway through the short step 2.
         (10_500, [0, 9000, 11_250, 15_750]),
     ] {
-        let mut rig = rolling();
+        let mut rig = every_step();
         rig.act(SetSwing(75.0)).act(Play).render(change_at);
         rig.act(SetTempo(240.0)).render(20_000);
         assert_eq!(rig.hit_frames()[..4], expected, "changed at {change_at}");
@@ -88,7 +88,7 @@ fn a_sample_rate_change_mid_step_keeps_the_place_within_a_swung_step() {
         (3000, [0, 15_000, 21_000, 39_000]),
         (10_500, [0, 9000, 13_500, 31_500]),
     ] {
-        let mut rig = rolling();
+        let mut rig = every_step();
         rig.act(SetSwing(75.0)).act(Play).render(change_at);
         rig.renderer.set_sample_rate(96_000.0);
         rig.render(40_000);
@@ -108,7 +108,7 @@ fn a_swing_change_takes_effect_from_the_next_step_on_the_beat() {
         (50.0, 75.0, 6500, [0, 6000, 12_000, 21_000]),
         (75.0, 50.0, 10_000, [0, 9000, 12_000, 18_000]),
     ] {
-        let mut rig = rolling();
+        let mut rig = every_step();
         rig.act(SetSwing(from)).act(Play).render(change_at);
         rig.act(SetSwing(to)).render(22_000 - change_at);
         let name = format!("from {from}% to {to}% at {change_at}");
@@ -128,28 +128,28 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_step() {
     let mut pair_swing = swing;
     let mut count = 0;
     let mut random = 1u32;
-    let mut roll = |sides: u32| {
+    let mut pick = |choices: u32| {
         random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (random >> 16) % sides
+        (random >> 16) % choices
     };
     for _ in 0..20_000 {
-        match roll(6) {
+        match pick(6) {
             0 => {
-                bpm = 10.0 + f64::from(roll(3901)) / 10.0;
+                bpm = 10.0 + f64::from(pick(3901)) / 10.0;
                 rig.act(SetTempo(bpm));
             }
             1 => {
-                swing = 50.0 + f64::from(roll(251)) / 10.0;
+                swing = 50.0 + f64::from(pick(251)) / 10.0;
                 rig.act(SetSwing(swing));
             }
             2 => {
-                rate = RATES[roll(3) as usize];
+                rate = RATES[pick(3) as usize];
                 rig.renderer.set_sample_rate(rate);
             }
             _ => {}
         }
         let before = std::mem::replace(&mut step_frames, rate * 15.0 / bpm);
-        let (start, frames) = (rig.left.len(), 1 + roll(900) as usize);
+        let (start, frames) = (rig.left.len(), 1 + pick(900) as usize);
         rig.render(frames);
         for hit in rig.hits.drain(..) {
             assert_eq!(hit.step, Some(count % 16));

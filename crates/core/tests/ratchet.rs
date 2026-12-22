@@ -69,7 +69,7 @@ fn hits_are_as_exact_at_the_slowest_and_the_fastest_tempo() {
 }
 
 /// A 4-hit ratchet on every step of the kick track, in blocks of 500 frames.
-fn rolling() -> Rig {
+fn every_step_ratcheted() -> Rig {
     let mut rig = Rig::with_block(48_000.0, 500);
     for step in 0..16 {
         rig.steps(&[step]).act(ratchet(step, 4));
@@ -154,7 +154,7 @@ fn a_step_keeps_its_ratchet_while_it_is_off() {
 fn hits_stay_evenly_spaced_when_timing_changes_in_the_middle_of_the_step() {
     // Halfway through step 1, just before its third hit.
     let change = |change: &dyn Fn(&mut Rig)| {
-        let mut rig = rolling();
+        let mut rig = every_step_ratcheted();
         rig.act(Play).render(3000);
         change(&mut rig);
         rig.render(30_000);
@@ -199,28 +199,28 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_hit() {
     // The step and the hit within it that should come next.
     let (mut step, mut nth) = (0, 0);
     let mut random = 1u32;
-    let mut roll = |sides: u32| {
+    let mut pick = |choices: u32| {
         random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (random >> 16) % sides
+        (random >> 16) % choices
     };
     for _ in 0..20_000 {
-        match roll(6) {
+        match pick(6) {
             0 => {
-                bpm = 10.0 + f64::from(roll(3901)) / 10.0;
+                bpm = 10.0 + f64::from(pick(3901)) / 10.0;
                 rig.act(SetTempo(bpm));
             }
             1 => {
-                swing = 50.0 + f64::from(roll(251)) / 10.0;
+                swing = 50.0 + f64::from(pick(251)) / 10.0;
                 rig.act(SetSwing(swing));
             }
             2 => {
-                rate = RATES[roll(3) as usize];
+                rate = RATES[pick(3) as usize];
                 rig.renderer.set_sample_rate(rate);
             }
             _ => {}
         }
         let before = std::mem::replace(&mut step_frames, rate * 15.0 / bpm);
-        let (start, frames) = (rig.left.len(), 1 + roll(900) as usize);
+        let (start, frames) = (rig.left.len(), 1 + pick(900) as usize);
         rig.render(frames);
         for hit in rig.hits.drain(..) {
             assert_eq!(hit.step, Some(step % 16));
@@ -272,7 +272,7 @@ fn the_audio_buffer_size_does_not_matter() {
 
 #[test]
 fn stopping_in_the_middle_silences_the_hits_that_are_left() {
-    let mut rig = rolling();
+    let mut rig = every_step_ratcheted();
     rig.act(Play).render(2000).act(Stop).render(10_000);
     assert_eq!(rig.hit_frames(), [0, 1500]);
     // And playing again starts with a whole step.
@@ -283,12 +283,12 @@ fn stopping_in_the_middle_silences_the_hits_that_are_left() {
 
 #[test]
 fn turning_a_step_off_in_the_middle_silences_the_hits_that_are_left() {
-    let mut rig = rolling();
+    let mut rig = every_step_ratcheted();
     rig.act(Play).render(2000).steps(&[0]).render(5000);
     assert_eq!(rig.hit_frames(), [0, 1500, 6000]);
 
     // Taking that back in time brings back the hits still to come.
-    let mut rig = rolling();
+    let mut rig = every_step_ratcheted();
     rig.act(Play).render(2000).steps(&[0]).render(1500);
     rig.act(Undo).render(3000);
     assert_eq!(rig.hit_frames(), [0, 1500, 4500, 6000]);
@@ -321,7 +321,7 @@ fn a_new_ratchet_waits_for_the_next_turn_so_that_the_hits_stay_even() {
 
 #[test]
 fn a_new_velocity_is_heard_in_the_hits_that_are_left() {
-    let mut rig = rolling();
+    let mut rig = every_step_ratcheted();
     rig.act(Play).render(2000).act(SetVelocity {
         track: KICK,
         step: 0,
@@ -334,7 +334,7 @@ fn a_new_velocity_is_heard_in_the_hits_that_are_left() {
 
 #[test]
 fn a_track_shortened_past_the_step_silences_the_hits_that_are_left() {
-    let mut rig = rolling();
+    let mut rig = every_step_ratcheted();
     rig.act(Play).render(8000).act(SetTrackLength {
         track: KICK,
         length: 1,
@@ -365,10 +365,10 @@ fn the_fastest_ratchet_does_not_click() {
         rig.render(24_000);
         let mut single = Rig::new(48_000.0);
         single.act(PlayVoice { track }).render(24_000);
-        let (rolling, single) = (jump(&rig.left), jump(&single.left));
+        let (ratcheted, single) = (jump(&rig.left), jump(&single.left));
         assert!(
-            rolling < 1.5 * single,
-            "track {track} jumps by {rolling}, not {single}"
+            ratcheted < 1.5 * single,
+            "track {track} jumps by {ratcheted}, not {single}"
         );
     }
 }

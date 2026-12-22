@@ -11,12 +11,12 @@ impl Random {
         Self(seed)
     }
 
-    /// True this often, in percent.
-    pub fn chance(&mut self, percent: u8) -> bool {
+    /// Decides whether something with this probability, in percent, happens.
+    pub fn happens(&mut self, probability: u8) -> bool {
         // The whole range of numbers is scaled to 0..100, so 0 is never true
         // and 100 always is.
-        let roll = (u128::from(self.next()) * 100) >> 64;
-        roll < u128::from(percent)
+        let drawn = (u128::from(self.next()) * 100) >> 64;
+        drawn < u128::from(probability)
     }
 
     fn next(&mut self) -> u64 {

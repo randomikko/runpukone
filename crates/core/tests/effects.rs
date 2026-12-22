@@ -26,20 +26,6 @@ fn one_echo(time: NoteLength) -> Action {
     })
 }
 
-fn peak(audio: &[f64]) -> f64 {
-    audio.iter().fold(0.0, |peak, s| s.abs().max(peak))
-}
-
-fn loudness(audio: &[f64]) -> f64 {
-    (audio.iter().map(|s| s * s).sum::<f64>() / audio.len() as f64).sqrt()
-}
-
-fn biggest_jump(audio: &[f64]) -> f64 {
-    audio
-        .windows(2)
-        .fold(0.0, |jump, w| (w[1] - w[0]).abs().max(jump))
-}
-
 /// How often the wave crosses zero upwards, in hertz at 48 kHz: a measure of
 /// brightness.
 fn brightness(audio: &[f64]) -> f64 {
@@ -60,8 +46,9 @@ fn added(sample_rate: f64, actions: &[Action], frames: usize) -> Vec<f64> {
         rig.render(frames);
         rig.left
     };
-    let (wet, dry) = (render(true), render(false));
-    wet.iter().zip(dry).map(|(wet, dry)| wet - dry).collect()
+    let (with, without) = (render(true), render(false));
+    let pairs = with.iter().zip(without);
+    pairs.map(|(with, without)| with - without).collect()
 }
 
 /// The first frame that is louder than -80 dB.
@@ -101,9 +88,9 @@ fn the_echo_comes_a_note_length_after_the_hit_at_any_tempo_and_sample_rate() {
             play,
         ];
         let echo = added(sample_rate, &actions, expected + 2000);
-        let mut dry = Rig::new(sample_rate);
-        dry.act(play).render(2000);
-        let late = onset(&echo) as i64 - onset(&dry.left) as i64 - expected as i64;
+        let mut without = Rig::new(sample_rate);
+        without.act(play).render(2000);
+        let late = onset(&echo) as i64 - onset(&without.left) as i64 - expected as i64;
         assert!(
             (0..=3).contains(&late),
             "{time:?} at {tempo} BPM and {sample_rate} Hz is {late} frames late"
@@ -431,28 +418,29 @@ fn the_renderer_knows_when_everything_has_died_away() {
 /// A long kick, quiet enough to stay clear of the limiter, sent to an effect, after some actions, with a change
 /// `moment` frames after it. Only what comes back from the effects.
 fn kick_with_change(set_up: &[Action], change: Option<Action>, moment: usize) -> Vec<f64> {
-    let render = |wet: bool| {
+    let render = |with_sends: bool| {
         let mut rig = Rig::with_block(48_000.0, 48);
         for (knob, value) in [(Knob::Decay, 100.0), (Knob::Level, 20.0)] {
             let track = KICK;
             rig.act(SetKnob { track, knob, value });
         }
         for &action in set_up {
-            if wet || !matches!(action, SetSends { .. }) {
+            if with_sends || !matches!(action, SetSends { .. }) {
                 rig.act(action);
             }
         }
         rig.act(PlayVoice { track: KICK }).render(moment);
         if let Some(change) = change
-            && (wet || !matches!(change, SetSends { .. }))
+            && (with_sends || !matches!(change, SetSends { .. }))
         {
             rig.act(change);
         }
         rig.render(48_000);
         rig.left
     };
-    let (wet, dry) = (render(true), render(false));
-    wet.iter().zip(dry).map(|(wet, dry)| wet - dry).collect()
+    let (with, without) = (render(true), render(false));
+    let pairs = with.iter().zip(without);
+    pairs.map(|(with, without)| with - without).collect()
 }
 
 #[test]
@@ -470,7 +458,7 @@ fn changing_the_tempo_or_any_setting_while_the_effects_ring_does_not_click() {
     let bright = [delay(time, 60.0, 100.0), to_delay(KICK, 100.0)];
     let ringing = [to_reverb(KICK, 100.0)];
     let bright_room = [reverb(50.0, 100.0), to_reverb(KICK, 100.0)];
-    let dry: [Action; 0] = [];
+    let no_sends: [Action; 0] = [];
     for (set_up, change) in [
         (&echoing[..], SetTempo(121.0)),
         (&echoing, SetTempo(119.0)),
@@ -488,8 +476,8 @@ fn changing_the_tempo_or_any_setting_while_the_effects_ring_does_not_click() {
         (&ringing, reverb(50.0, 0.0)),
         (&bright_room, reverb(50.0, 0.0)),
         (&ringing, to_reverb(KICK, 0.0)),
-        (&dry, to_reverb(KICK, 100.0)),
-        (&dry, to_delay(KICK, 100.0)),
+        (&no_sends, to_reverb(KICK, 100.0)),
+        (&no_sends, to_delay(KICK, 100.0)),
     ] {
         // In the middle of the kick, of its first echo, and of the second,
         // where no attack is near.

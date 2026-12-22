@@ -42,13 +42,6 @@ fn a_voice_played_during_playback_joins_the_pattern_without_disturbing_it() {
     assert!(cowbell.steps.iter().all(|step| !step.on));
 }
 
-/// The biggest jump between two neighbouring samples.
-fn biggest_jump(audio: &[f64]) -> f64 {
-    audio
-        .windows(2)
-        .fold(0.0, |jump, w| (w[1] - w[0]).abs().max(jump))
-}
-
 #[test]
 fn playing_a_voice_on_or_just_before_its_own_step_does_not_click() {
     // Step 2 falls on frame 6000, while the kick of step 1 may still ring.

@@ -17,10 +17,6 @@ fn ms(audio: &[f64], from: usize, to: usize) -> &[f64] {
     &audio[from * SAMPLE_RATE / 1000..to * SAMPLE_RATE / 1000]
 }
 
-fn peak(audio: &[f64]) -> f64 {
-    audio.iter().fold(0.0, |peak, s| s.abs().max(peak))
-}
-
 /// How often the wave crosses zero upwards, in hertz: the pitch of a tone, and
 /// a measure of brightness for noise.
 fn pitch(audio: &[f64]) -> f64 {

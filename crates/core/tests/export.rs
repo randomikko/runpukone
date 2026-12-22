@@ -333,21 +333,21 @@ fn the_tail_holds_the_last_hit_to_its_end() {
 
 #[test]
 fn the_tail_of_the_mix_holds_the_reverb_and_every_echo() {
-    let dry = project(|rig| {
+    let without = project(|rig| {
         rig.track_steps(RIMSHOT, &[15]);
     });
-    let (_, dry) = export_mix(&dry, MIX);
+    let (_, without) = export_mix(&without, MIX);
     for (reverb, delay) in [(100.0, 0.0), (0.0, 100.0)] {
-        let wet = project(|rig| {
+        let with_sends = project(|rig| {
             rig.track_steps(RIMSHOT, &[15])
                 .act(sends(RIMSHOT, reverb, delay));
         });
-        let (exported, wet) = export_mix(&wet, MIX);
+        let (exported, wav) = export_mix(&with_sends, MIX);
         assert!(!exported.faded_out);
-        assert!(wet.frames.len() > dry.frames.len() + 48_000);
-        assert!(peak(&wet.frames[dry.frames.len()..]) > 0.001);
+        assert!(wav.frames.len() > without.frames.len() + 48_000);
+        assert!(peak(&wav.frames[without.frames.len()..]) > 0.001);
         // It has died away, instead of being cut off.
-        assert!(peak(&wet.frames[wet.frames.len() - 100..]) < 1e-5);
+        assert!(peak(&wav.frames[wav.frames.len() - 100..]) < 1e-5);
     }
 }
 

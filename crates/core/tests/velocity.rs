@@ -4,10 +4,6 @@ mod common;
 use common::*;
 use runpukone_core::Action::*;
 
-fn peak(audio: &[f64]) -> f64 {
-    audio.iter().fold(0.0, |peak, s| s.abs().max(peak))
-}
-
 #[test]
 fn a_step_with_a_higher_velocity_is_louder_on_every_track() {
     for track in 0..8 {

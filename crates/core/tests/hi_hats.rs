@@ -4,10 +4,6 @@ mod common;
 use common::*;
 use runpukone_core::Action::*;
 
-fn peak(audio: &[f64]) -> f64 {
-    audio.iter().fold(0.0, |peak, s| s.abs().max(peak))
-}
-
 #[test]
 fn only_the_closed_hi_hat_sounds_when_both_fall_on_the_same_step() {
     let mut both = Rig::new(48_000.0);
@@ -66,18 +62,14 @@ fn both_on_step_1(closed: u8, open: u8) -> Rig {
     rig
 }
 
-fn hits(rig: &Rig) -> Vec<(u64, usize)> {
-    rig.hits.iter().map(|h| (h.frame, h.track)).collect()
-}
-
 #[test]
 fn a_closed_hi_hat_silences_every_hit_of_an_open_one_on_the_same_step() {
     let mut rig = both_on_step_1(1, 4);
     rig.act(Play).render(6000);
-    assert_eq!(hits(&rig), [(0, CLOSED_HAT)]);
+    assert_eq!(bars(&rig), [(0, CLOSED_HAT)]);
     let mut rig = both_on_step_1(2, 3);
     rig.act(Play).render(6000);
-    assert_eq!(hits(&rig), [(0, CLOSED_HAT), (3000, CLOSED_HAT)]);
+    assert_eq!(bars(&rig), [(0, CLOSED_HAT), (3000, CLOSED_HAT)]);
 }
 
 #[test]

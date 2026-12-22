@@ -23,21 +23,6 @@ fn hits_on(rig: &Rig, track: usize) -> Vec<(u64, usize)> {
     hits.map(|hit| (hit.frame, hit.step.unwrap())).collect()
 }
 
-/// Pattern 1 has a kick on its first step, pattern 2 a snare, and so on.
-fn one_voice_each() -> Rig {
-    let mut rig = Rig::with_block(48_000.0, 1000);
-    for track in 0..8 {
-        rig.act(ChoosePattern(track)).track_steps(track, &[0]);
-    }
-    rig.act(ChoosePattern(0));
-    rig
-}
-
-/// Which track played at the start of each bar.
-fn bars(rig: &Rig) -> Vec<(u64, usize)> {
-    rig.hits.iter().map(|hit| (hit.frame, hit.track)).collect()
-}
-
 #[test]
 fn each_pattern_has_its_own_steps_and_track_lengths() {
     let mut rig = Rig::new(48_000.0);
@@ -316,24 +301,24 @@ fn what_plays_and_what_is_queued_are_always_what_is_really_heard() {
     };
     new_rig(0).controller.save(&path).unwrap();
     let mut random = 1u32;
-    let mut roll = |sides: usize| {
+    let mut pick = |choices: usize| {
         random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (random >> 16) as usize % sides
+        (random >> 16) as usize % choices
     };
     for round in 0..200 {
         let latency = [100, 480, 9600, 40_000][round % 4];
         let mut rig = new_rig(latency);
         rig.act(Play);
         let mut name = format!("round {round}, latency {latency}");
-        for _ in 0..1 + roll(6) {
+        for _ in 0..1 + pick(6) {
             // Some choices are made in the same moment.
-            if roll(3) > 0 {
-                rig.render(500 * roll(80));
+            if pick(3) > 0 {
+                rig.render(500 * pick(80));
             }
-            let action = match roll(12) {
+            let action = match pick(12) {
                 0 => Play,
                 1 => Stop,
-                2 => ShowPattern(roll(8)),
+                2 => ShowPattern(pick(8)),
                 3 => FollowPlayback,
                 4 => {
                     rig.controller.open(&path).unwrap();
@@ -342,7 +327,7 @@ fn what_plays_and_what_is_queued_are_always_what_is_really_heard() {
                     name += ", Open";
                     continue;
                 }
-                _ => ChoosePattern(roll(3)),
+                _ => ChoosePattern(pick(3)),
             };
             name += &format!(", {} {action:?}", rig.left.len());
             rig.act(action);

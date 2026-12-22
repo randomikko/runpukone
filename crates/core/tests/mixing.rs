@@ -5,10 +5,6 @@ use common::*;
 use runpukone_core::Action::*;
 use runpukone_core::Knob;
 
-fn peak(audio: &[f64]) -> f64 {
-    audio.iter().fold(0.0, |peak, s| s.abs().max(peak))
-}
-
 fn energy(audio: &[f64]) -> f64 {
     audio.iter().map(|s| s * s).sum()
 }

@@ -24,20 +24,6 @@ fn ms(audio: &[f64], from: usize, to: usize) -> &[f64] {
     &audio[from * SAMPLE_RATE / 1000..to * SAMPLE_RATE / 1000]
 }
 
-fn peak(audio: &[f64]) -> f64 {
-    audio.iter().fold(0.0, |peak, s| s.abs().max(peak))
-}
-
-fn loudness(audio: &[f64]) -> f64 {
-    (audio.iter().map(|s| s * s).sum::<f64>() / audio.len() as f64).sqrt()
-}
-
-fn biggest_jump(audio: &[f64]) -> f64 {
-    audio
-        .windows(2)
-        .fold(0.0, |jump, w| (w[1] - w[0]).abs().max(jump))
-}
-
 /// How often the wave crosses zero upwards, in hertz: the pitch of a tone, and
 /// a measure of brightness for noise.
 fn pitch(audio: &[f64]) -> f64 {

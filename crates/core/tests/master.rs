@@ -5,10 +5,6 @@ use common::*;
 use runpukone_core::Action::*;
 use runpukone_core::{Knob, LIMITER_CEILING};
 
-fn peak(audio: &[f64]) -> f64 {
-    audio.iter().fold(0.0, |peak, s| s.abs().max(peak))
-}
-
 /// Every step of every track at full velocity, with every level knob at the
 /// top.
 fn as_loud_as_possible(rig: &mut Rig) {
@@ -107,10 +103,6 @@ fn the_limiter_lets_go_after_a_loud_moment() {
 fn dirt(sound: &[f64], clean: &[f64]) -> f64 {
     let product = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
     1.0 - product(sound, clean).powi(2) / (product(sound, sound) * product(clean, clean))
-}
-
-fn loudness(audio: &[f64]) -> f64 {
-    (audio.iter().map(|s| s * s).sum::<f64>() / audio.len() as f64).sqrt()
 }
 
 #[test]

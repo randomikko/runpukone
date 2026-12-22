@@ -245,7 +245,7 @@ impl Sequencer {
         // A skipped step has been played by hand already, so it sounds whatever
         // its probability.
         let skipped = self.is_skipped(track, at);
-        let sounding = on && (skipped || self.random.chance(probability));
+        let sounding = on && (skipped || self.random.happens(probability));
         let hits = if sounding && !skipped { ratchet } else { 0 };
         Turn {
             step,
