@@ -15,7 +15,7 @@ use crate::files::Request;
 
 const HEIGHT: f32 = 36.0;
 
-/// What has been chosen in the Project menu.
+/// What has been chosen in the File menu.
 pub(super) enum MenuChoice {
     Request(Request),
     /// Undo or redo.
@@ -48,7 +48,7 @@ impl App {
             let right = egui::Layout::right_to_left(Align::Center);
             ui.with_layout(right, |ui| {
                 self.exporter.show_button(ui, &self.controller);
-                project_menu(ui)
+                file_menu(ui)
             })
             .inner
         })
@@ -161,12 +161,12 @@ fn labelled_slider(
 }
 
 /// The commands that would otherwise be known only by their shortcuts.
-fn project_menu(ui: &mut Ui) -> Option<MenuChoice> {
+fn file_menu(ui: &mut Ui) -> Option<MenuChoice> {
     const SHIFT_COMMAND: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
     let mut choice = None;
     // The space at the right is for a triangle.
-    let button = Button::new("Project").right_text("   ");
-    let button = MenuButton::from_button(button.min_size(vec2(88.0, 28.0)));
+    let button = Button::new("File").right_text("   ");
+    let button = MenuButton::from_button(button.min_size(vec2(68.0, 28.0)));
     let (response, _) = button.ui(ui, |ui| {
         ui.set_min_width(170.0);
         let mut item = |ui: &mut Ui, name: &str, modifiers, key, meaning| {
@@ -193,7 +193,7 @@ fn project_menu(ui: &mut Ui) -> Option<MenuChoice> {
             item(ui, name, modifiers, Key::Z, MenuChoice::Edit(action));
         }
     });
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Project"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "File"));
     let center = response.rect.right_center() - vec2(15.0, 0.0);
     let corners = [vec2(-4.0, -2.0), vec2(4.0, -2.0), vec2(0.0, 3.0)];
     ui.painter().add(egui::Shape::convex_polygon(

@@ -21,7 +21,7 @@
 In this order. It takes about half an hour. Start with `cargo run --release` in the project's folder.
 
 1. **The look.** Is it what you want? Try a dense pattern, Mute, Solo, and Edit while another pattern plays. Does the whole window fit your screen with the Dock showing?
-2. **A beat from scratch.** Project > New, a beat in pattern 1 and another in pattern 2, also with a few hits recorded from the keys. Switch between them while playing. Save, quit, start again and open the file. It should look and sound the same.
+2. **A beat from scratch.** File > New, a beat in pattern 1 and another in pattern 2, also with a few hits recorded from the keys. Switch between them while playing. Save, quit, start again and open the file. It should look and sound the same.
 3. **The audio output** (ticket 02).
    - While the beat plays, change the output in System Settings. Then stop, change it back and press Space. Sound should follow both times, at the same tempo and pitch.
    - Plug in and unplug headphones while playing.
@@ -54,7 +54,7 @@ What was decided:
 - The numbers above the grid and wider gaps show the beats. Each track shows its key and its number.
 - The selected track's knobs and its two sends are on one panel. Reverb, delay and master drive, which the whole beat shares, are on another with smaller knobs.
 - Two lines at the bottom explain the keys and the mouse. Problems take their place, one on each line, with room for the whole message.
-- A new Project menu has New, Open, Save, Save as, Undo and Redo, with their shortcuts.
+- A new File menu has New, Open, Save, Save as, Undo and Redo, with their shortcuts. It was called Project until the user asked for File.
 - A text above the grid also says which pattern is queued and what recording is doing.
 - The Mac's own font is read from the system at launch, because egui's is thin when small. If it isn't found, egui's is used.
 - The grid grows with the window. The app has an icon in the Dock. The window's title stays as it was: the project's name, and whether it has been edited.
