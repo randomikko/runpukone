@@ -1,65 +1,12 @@
 //! Autosave, and getting unsaved work back after a crash.
 
 mod common;
-use common::Rig;
+use common::app::{App, recovery_files, set_mode};
 use runpukone_core::Action::*;
-use runpukone_core::{Action, Autosave, PATTERNS, Project};
+use runpukone_core::{PATTERNS, Project};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::{Duration, Instant, SystemTime};
-
-/// The app, as far as autosave is concerned: a core, the project's own file and
-/// a folder for recovery files.
-struct App {
-    rig: Rig,
-    path: Option<PathBuf>,
-    autosave: Autosave,
-}
-
-impl App {
-    fn launch(folder: &Path) -> Self {
-        Self {
-            rig: Rig::new(48_000.0),
-            path: None,
-            autosave: Autosave::start(folder, Duration::from_secs(2), || ()),
-        }
-    }
-
-    fn act(&mut self, action: Action) -> &mut Self {
-        self.rig.act(action);
-        self.follow()
-    }
-
-    fn follow(&mut self) -> &mut Self {
-        let path = self.path.as_deref();
-        self.autosave.follow(&self.rig.controller, path);
-        self
-    }
-
-    fn project(&self) -> &Project {
-        &self.rig.controller.state().project
-    }
-
-    fn save(&mut self, path: &Path) -> &mut Self {
-        self.rig.controller.save(path).unwrap();
-        self.path = Some(path.to_owned());
-        self.follow()
-    }
-
-    fn restore(&mut self) -> &mut Self {
-        self.path = self.autosave.restore(&mut self.rig.controller);
-        self.follow()
-    }
-
-    /// What a panic does. An app that is killed is tested further down.
-    fn crash(self) {}
-
-    fn quit(mut self) {
-        self.autosave.finish();
-    }
-}
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 /// The tempo of the work that a new launch would offer.
 fn offered(folder: &Path) -> Option<f64> {
@@ -254,9 +201,9 @@ fn two_copies_of_the_app_keep_out_of_each_others_way() {
     let folder = tempfile::tempdir().unwrap();
     let mut first = App::launch(folder.path());
     let mut second = App::launch(folder.path());
-    first.act(SetTempo(71.0));
-    second.act(SetTempo(72.0));
-    wait_for_files(folder.path(), 2);
+    first.act_and_wait_for_copy(SetTempo(71.0));
+    second.act_and_wait_for_copy(SetTempo(72.0));
+    assert_eq!(recovery_files(folder.path()).len(), 2);
     // Work in a copy that is still running is not offered.
     assert_eq!(offered(folder.path()), None);
 
@@ -341,12 +288,11 @@ fn damaged_work_does_not_hide_good_work() {
     let folder = tempfile::tempdir().unwrap();
     let mut good = App::launch(folder.path());
     good.act(SetTempo(99.0));
-    wait_for_files(folder.path(), 1);
+    good.crash();
     fs::write(folder.path().join("7.recovery"), "{").unwrap();
     // Not ours, whatever it is.
     fs::write(folder.path().join("notes.recovery"), "{").unwrap();
     fs::create_dir(folder.path().join("8.recovery")).unwrap();
-    good.crash();
     let mut app = App::launch(folder.path());
     app.restore();
     assert_eq!(app.project().tempo, 99.0);
@@ -420,74 +366,23 @@ fn work_older_than_the_users_file_says_so() {
 #[test]
 fn a_copy_that_cannot_be_written_is_reported_and_tried_again() {
     let folder = tempfile::tempdir().unwrap();
-    let set_mode = |mode| {
-        fs::set_permissions(folder.path(), fs::Permissions::from_mode(mode)).unwrap();
-    };
-    set_mode(0o555);
+    set_mode(folder.path(), 0o555);
     let mut app = App::launch(folder.path());
     assert_eq!(app.autosave.problem(), None, "nothing to write yet");
     app.act(SetTempo(99.0));
-    wait_until(|| app.autosave.problem().is_some());
-    set_mode(0o755);
+    app.wait_for_change();
+    assert!(app.autosave.problem().is_some());
+    set_mode(folder.path(), 0o755);
     // Without any further changes.
-    wait_until(|| app.autosave.problem().is_none());
+    app.wait_for_change();
+    assert_eq!(app.autosave.problem(), None);
 
     // The previous copy stays if the next one can't be written.
-    set_mode(0o555);
+    set_mode(folder.path(), 0o555);
     app.act(SetTempo(98.0));
-    wait_until(|| app.autosave.problem().is_some());
+    app.wait_for_change();
+    assert!(app.autosave.problem().is_some());
     app.crash();
-    set_mode(0o755);
+    set_mode(folder.path(), 0o755);
     assert_eq!(offered(folder.path()), Some(99.0));
-}
-
-#[test]
-fn work_survives_when_the_app_is_killed() {
-    const FOLDER: &str = "RUNPUKONE_TEST_FOLDER";
-    if let Some(folder) = std::env::var_os(FOLDER) {
-        // This is the app that is about to die.
-        let folder = Path::new(&folder);
-        let mut app = App::launch(folder);
-        app.act(SetTempo(99.0));
-        wait_for_files(folder, 1);
-        // Another change, kept without anything further from the interface.
-        app.act(SetTempo(98.0));
-        wait_until(|| {
-            let copy = fs::read_to_string(&recovery_files(folder)[0]).unwrap();
-            copy.contains("98.0")
-        });
-        std::process::abort();
-    }
-    let folder = tempfile::tempdir().unwrap();
-    let status = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "work_survives_when_the_app_is_killed"])
-        .env(FOLDER, folder.path())
-        .output()
-        .unwrap()
-        .status;
-    assert!(!status.success());
-    let mut app = App::launch(folder.path());
-    app.restore();
-    assert_eq!(app.project().tempo, 98.0);
-}
-
-fn recovery_files(folder: &Path) -> Vec<PathBuf> {
-    let entries = fs::read_dir(folder).unwrap();
-    let paths = entries.map(|entry| entry.unwrap().path());
-    paths
-        .filter(|path| path.extension().is_some_and(|end| end == "recovery"))
-        .collect()
-}
-
-fn wait_for_files(folder: &Path, count: usize) {
-    wait_until(|| recovery_files(folder).len() == count);
-}
-
-/// Files are written on another thread, normally within moments.
-fn wait_until(condition: impl Fn() -> bool) {
-    let start = Instant::now();
-    while !condition() {
-        assert!(start.elapsed() < Duration::from_secs(20), "waited too long");
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }

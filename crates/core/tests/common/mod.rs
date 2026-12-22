@@ -1,6 +1,8 @@
 //! Drives the core the way the app does: actions in, audio and reports out.
 #![allow(dead_code)]
 
+pub mod app;
+
 use runpukone_core::{Action, Controller, Hit, Renderer, new_core_with_seed};
 
 // Tracks, in the order given in the spec.

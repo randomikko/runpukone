@@ -10,8 +10,7 @@ use runpukone_core::{
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::thread::sleep;
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, channel};
 
 const MIX: ExportSettings = ExportSettings {
     pattern: 0,
@@ -43,12 +42,36 @@ fn export(
     settings: ExportSettings,
     folder: &Path,
 ) -> Result<Exported, ExportError> {
-    let mut export = Export::start(project.clone(), settings, "Beat", folder, || ());
-    loop {
-        if let Some(result) = export.take_result() {
-            return result;
+    Exporting::start(project, settings, "Beat", folder).result()
+}
+
+/// An export under way, and what it tells about its progress.
+struct Exporting {
+    export: Export,
+    changes: Receiver<()>,
+}
+
+impl Exporting {
+    fn start(project: &Project, settings: ExportSettings, name: &str, folder: &Path) -> Self {
+        let (told, changes) = channel();
+        let on_change = move || told.send(()).unwrap_or_default();
+        Self {
+            export: Export::start(project.clone(), settings, name, folder, on_change),
+            changes,
         }
-        sleep(Duration::from_millis(1));
+    }
+
+    fn wait_for_change(&self) {
+        self.changes.recv().expect("the result is told as well");
+    }
+
+    fn result(&mut self) -> Result<Exported, ExportError> {
+        loop {
+            self.wait_for_change();
+            if let Some(result) = self.export.take_result() {
+                return result;
+            }
+        }
     }
 }
 
@@ -587,13 +610,8 @@ fn a_project_name_that_no_file_could_have_still_works() {
     let folder = tempfile::tempdir().unwrap();
     let beat = one_kick();
     for name in ["", "../a/b:c", &"ä".repeat(200)] {
-        let mut export = Export::start(beat.clone(), MIX, name, folder.path(), || ());
-        let exported = loop {
-            if let Some(result) = export.take_result() {
-                break result.unwrap();
-            }
-            sleep(Duration::from_millis(1));
-        };
+        let mut exporting = Exporting::start(&beat, MIX, name, folder.path());
+        let exported = exporting.result().unwrap();
         assert_eq!(exported.path.parent().unwrap(), folder.path());
         assert!(exported.path.is_file());
     }
@@ -612,26 +630,21 @@ fn an_export_that_is_cancelled_or_dropped_leaves_nothing() {
             ..MIX
         };
         let start = || {
-            let mut export = Export::start(beat.clone(), settings, "Beat", folder.path(), || ());
-            while export.percent() < 1 {
-                assert!(export.take_result().is_none());
-                sleep(Duration::from_millis(1));
+            let mut exporting = Exporting::start(&beat, settings, "Beat", folder.path());
+            while exporting.export.percent() < 1 {
+                exporting.wait_for_change();
+                assert!(exporting.export.take_result().is_none());
             }
             // What is there meanwhile is hidden, and says what it is.
             let [unfinished] = &names(folder.path())[..] else {
                 panic!("one folder");
             };
             assert!(unfinished.starts_with(".runpukone-unfinished-"));
-            export
+            exporting
         };
-        let mut export = start();
-        export.cancel();
-        let result = loop {
-            if let Some(result) = export.take_result() {
-                break result;
-            }
-            sleep(Duration::from_millis(1));
-        };
+        let mut exporting = start();
+        exporting.export.cancel();
+        let result = exporting.result();
         assert!(matches!(result, Err(ExportError::Cancelled)));
         assert_eq!(names(folder.path()), [""; 0]);
 
@@ -734,14 +747,12 @@ fn progress_goes_from_0_to_100_and_every_change_is_told() {
         format: SampleFormat::Int24,
         ..MIX
     };
-    let (told, changes) = std::sync::mpsc::channel();
-    let on_change = move || told.send(()).unwrap_or_default();
-    let mut export = Export::start(beat, settings, "Beat", folder.path(), on_change);
+    let mut exporting = Exporting::start(&beat, settings, "Beat", folder.path());
     let mut seen = vec![0];
     let result = loop {
-        changes.recv().expect("the result is told as well");
-        seen.push(export.percent());
-        if let Some(result) = export.take_result() {
+        exporting.wait_for_change();
+        seen.push(exporting.export.percent());
+        if let Some(result) = exporting.export.take_result() {
             break result;
         }
     };
