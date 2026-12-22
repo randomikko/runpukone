@@ -3,7 +3,7 @@
 mod common;
 use common::Rig;
 use runpukone_core::Action::*;
-use runpukone_core::Knob;
+use runpukone_core::{Autosave, Knob};
 
 #[test]
 fn the_beat_carries_on_in_tempo_from_the_middle_of_a_step() {
@@ -186,4 +186,28 @@ fn undone_and_redone_edits_survive_a_move() {
     rig.act(Undo).act(Undo);
     assert_eq!(rig.controller.state().project.tempo, 240.0);
     assert_eq!(rig.controller.state().project.pattern.tracks[0].length, 16);
+}
+
+#[test]
+fn work_restored_after_a_crash_survives_a_move() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut crashed = Rig::new(48_000.0);
+    crashed
+        .steps(&[0, 1])
+        .act(SetTempo(240.0))
+        .act(SetTrackLength {
+            track: 0,
+            length: 2,
+        });
+    Autosave::start(folder.path(), || ()).follow(&crashed.controller, None);
+
+    // As at launch: restored first, and then the output turns out to have
+    // another rate.
+    let mut rig = Rig::with_block(48_000.0, 1000);
+    Autosave::start(folder.path(), || ()).restore(&mut rig.controller);
+    rig.renderer.set_sample_rate(96_000.0);
+    rig.act(Play).render(12_001);
+    assert_eq!(rig.hit_frames(), [0, 6000, 12_000]);
+    let project = |rig: &Rig| rig.controller.state().project.clone();
+    assert_eq!(project(&rig), project(&crashed));
 }

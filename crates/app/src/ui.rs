@@ -1,11 +1,14 @@
 //! Draws the core's state and turns clicks and keys into actions.
 
+use std::path::Path;
+
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, DragValue, FontId, Id, Key, Rect, Response, RichText,
     Role, Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 use runpukone_core::{
-    Action, Controller, Knob, STEPS, SWING_RANGE, Step, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+    Action, Autosave, Controller, Knob, STEPS, SWING_RANGE, Step, TEMPO_RANGE, TRACKS,
+    VELOCITY_RANGE,
 };
 
 use crate::audio::AudioOutput;
@@ -81,7 +84,8 @@ struct PressedStep {
 }
 
 impl App {
-    pub fn new(ctx: &egui::Context) -> Self {
+    /// Copies of unsaved work are kept in `recovery_folder`.
+    pub fn new(ctx: &egui::Context, recovery_folder: &Path) -> Self {
         ctx.set_theme(egui::Theme::Dark);
         ctx.all_styles_mut(|style| {
             style.visuals.panel_fill = PANEL;
@@ -91,11 +95,13 @@ impl App {
         let repaint = ctx.clone();
         let (output, mut controller) = AudioOutput::start(move || repaint.request_repaint());
         controller.load_demo();
+        let repaint = ctx.clone();
+        let autosave = Autosave::start(recovery_folder, move || repaint.request_repaint());
         quit::watch(ctx);
         Self {
             controller,
             output,
-            files: Files::new(),
+            files: Files::new(autosave),
             title: String::new(),
             selected: 0,
             pressed: None,
@@ -158,8 +164,10 @@ impl App {
         self.controller.take_hits();
     }
 
-    /// Tells the Mac about unsaved changes and shows them in the window's title.
-    fn show_unsaved_changes(&mut self, ctx: &egui::Context) {
+    /// Has unsaved changes copied, tells the Mac about them and shows them in the
+    /// window's title.
+    fn follow_changes(&mut self, ctx: &egui::Context) {
+        self.files.autosave(&self.controller);
         quit::set_unsaved_changes(self.controller.has_unsaved_changes());
         let title = self.files.window_title(&self.controller);
         if title != self.title {
@@ -230,10 +238,12 @@ impl App {
             if dropouts > 0 {
                 ui.label(format!("Dropouts: {dropouts}"));
             }
-            if let Some(problem) = self.output.problem() {
+            let problems = [self.output.problem(), self.files.autosave_problem()];
+            let problems: Vec<_> = problems.into_iter().flatten().collect();
+            if !problems.is_empty() {
                 // Cut short if need be, so that it doesn't push the grid wider
                 // than the window. Hovering shows all of it.
-                let problem = RichText::new(problem).color(ACCENT);
+                let problem = RichText::new(problems.join(". ")).color(ACCENT);
                 ui.add(egui::Label::new(problem).truncate());
             }
         });
@@ -429,7 +439,7 @@ impl eframe::App for App {
             self.files
                 .request(Request::Quit, &mut self.controller, ctx, frame);
         }
-        self.show_unsaved_changes(ctx);
+        self.follow_changes(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
@@ -486,10 +496,15 @@ impl eframe::App for App {
         self.files
             .show_message(&mut self.controller, ui.ctx(), frame);
         self.end_edit(ui);
-        self.show_unsaved_changes(ui.ctx());
+        self.follow_changes(ui.ctx());
         if self.controller.state().playing {
             ui.ctx().request_repaint();
         }
+    }
+
+    /// Runs on every normal quit, but not after a crash.
+    fn on_exit(&mut self) {
+        self.files.finish();
     }
 }
 
