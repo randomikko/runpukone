@@ -2,7 +2,6 @@ mod audio;
 mod dialogs;
 mod export;
 mod files;
-mod icon;
 mod modal;
 mod motion;
 mod quit;
@@ -14,11 +13,14 @@ use eframe::egui;
 
 fn main() -> eframe::Result {
     let recovery_folder = recovery_folder();
+    // `Runpukone.app` has the same one. This is for running without it.
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../icon.png"))
+        .expect("the icon is a PNG file");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(ui::WINDOW_SIZE)
             .with_min_inner_size(ui::WINDOW_SIZE)
-            .with_icon(icon::icon()),
+            .with_icon(icon),
         ..Default::default()
     };
     eframe::run_native(
