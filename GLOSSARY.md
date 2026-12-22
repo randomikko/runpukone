@@ -1,0 +1,35 @@
+# Runpukone
+
+A standalone drum machine for the Mac: a step sequencer that plays synthesized drums.
+
+## Language
+
+**Step**:
+One slot in a track's sequence. It is either off or holds one hit.
+
+**Track**:
+One row of steps that plays one voice.
+_Avoid_: Channel, lane
+
+**Voice**:
+The synthesized drum sound that a track plays.
+_Avoid_: Instrument, sample
+
+**Track length**:
+The number of steps, 1 to 16, a track plays before it loops. Each track in a pattern has its own.
+
+**Bar**:
+A fixed span of 16 steps, whatever the track lengths. Patterns change only at the end of a bar.
+_Avoid_: Measure, loop
+
+**Pattern**:
+The steps and track lengths of all 8 tracks together. It holds no sound settings.
+_Avoid_: Loop, sequence
+
+**Kit**:
+The sound settings of all 8 voices. A project has exactly one, shared by all its patterns.
+_Avoid_: Preset, sound bank
+
+**Project**:
+The saved whole: 16 patterns, one kit, the effects settings, the tempo and the swing.
+_Avoid_: Song, session
