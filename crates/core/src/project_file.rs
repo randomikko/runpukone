@@ -1,7 +1,7 @@
 //! Turns a project into a file and back.
 //!
-//! The file is JSON. The pattern, silencing and effects types are stored as they are, so
-//! renaming a field in them changes the format.
+//! The file is JSON. The pattern, silencing and effects types are stored as they
+//! are, so renaming a field in them changes the format.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -14,12 +14,14 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::effects::{EFFECT_RANGE, Effects, FEEDBACK_RANGE};
+use crate::effects::{DRIVE_RANGE, EFFECT_RANGE, Effects, FEEDBACK_RANGE};
 use crate::kit::{Kit, Knob};
 use crate::mixer::Silencing;
 use crate::pattern::Pattern;
 use crate::project::Project;
-use crate::{STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE};
+use crate::{
+    PROBABILITY_RANGE, RATCHET_RANGE, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+};
 
 const VERSION: u64 = 1;
 
@@ -112,12 +114,15 @@ impl Project {
             check("track length", track.length, 1..=STEPS)?;
             for step in &track.steps {
                 check("velocity", step.velocity, VELOCITY_RANGE)?;
+                check("probability", step.probability, PROBABILITY_RANGE)?;
+                check("ratchet", step.ratchet, RATCHET_RANGE)?;
             }
         }
         let Effects {
             sends,
             reverb,
             delay,
+            drive,
         } = &file.effects;
         for sends in sends {
             check("reverb send", sends.reverb, EFFECT_RANGE)?;
@@ -127,6 +132,7 @@ impl Project {
         check("reverb tone", reverb.tone, EFFECT_RANGE)?;
         check("delay feedback", delay.feedback, FEEDBACK_RANGE)?;
         check("delay tone", delay.tone, EFFECT_RANGE)?;
+        check("master drive", *drive, DRIVE_RANGE)?;
         let mut kit = Kit::default();
         for (track, knobs) in file.kit.iter().enumerate() {
             for (knob_name, &value) in knobs {

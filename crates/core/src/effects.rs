@@ -1,5 +1,4 @@
-//! The effects settings, as plain data. How the effects sound is in
-//! [`send_effects`](crate::send_effects).
+//! The effects settings, as plain data.
 
 use std::ops::RangeInclusive;
 
@@ -7,10 +6,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::TRACKS;
 
-/// Every effects setting goes from 0 to 100, except for the feedback.
+/// The range of every send, and of the reverb's and the delay's settings except
+/// for the feedback.
 pub const EFFECT_RANGE: RangeInclusive<f64> = 0.0..=100.0;
 /// In percent. It stops short of 100 so that echoes always die away.
 pub const FEEDBACK_RANGE: RangeInclusive<f64> = 0.0..=90.0;
+
+/// At 0 the beat is clean. It then gets steadily dirtier, but not much louder.
+pub const DRIVE_RANGE: RangeInclusive<f64> = 0.0..=100.0;
 
 /// The effects settings of a project. In a file, any that are missing get
 /// their defaults.
@@ -20,6 +23,8 @@ pub struct Effects {
     pub sends: [Sends; TRACKS],
     pub reverb: Reverb,
     pub delay: Delay,
+    /// Distortion of the whole beat, within [`DRIVE_RANGE`].
+    pub drive: f64,
 }
 
 /// How much of a track goes to each shared effect. Normally none.

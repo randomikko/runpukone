@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use runpukone_core::Action::{self, *};
-use runpukone_core::{Delay, FEEDBACK_RANGE, Knob, NoteLength, Reverb, Sends};
+use runpukone_core::{Delay, FEEDBACK_RANGE, Knob, LIMITER_CEILING, NoteLength, Reverb, Sends};
 
 /// Sends that go only to the delay.
 fn to_delay(track: usize, delay: f64) -> Action {
@@ -357,8 +357,7 @@ fn every_tail_ends_in_true_silence_even_with_everything_turned_up() {
         let sample_rate = sample_rate as usize;
         rig.act(SetTempo(tempo)).act(Play).render(20 * sample_rate);
         for channel in [&rig.left, &rig.right] {
-            assert!(channel.iter().all(|s| s.is_finite()));
-            assert!(peak(channel) < 100.0, "{}", peak(channel));
+            assert!(channel.iter().all(|s| s.abs() <= LIMITER_CEILING));
         }
         rig.act(Stop).render(seconds * sample_rate);
         assert_eq!(peak(&rig.left[(19 + seconds) * sample_rate..]), 0.0);
@@ -384,10 +383,11 @@ fn the_output_is_valid_and_the_tail_ends_however_the_settings_move() {
         rig.render(480);
     };
     for i in 0..1000 {
+        rig.act(SetDrive([0.0, 50.0, 100.0][i / 50 % 3]));
         turn(&mut rig, i);
     }
-    assert!(rig.left.iter().all(|s| s.is_finite()));
-    assert!(peak(&rig.left) < 100.0, "{}", peak(&rig.left));
+    assert!(rig.left.iter().all(|s| s.abs() <= LIMITER_CEILING));
+    rig.act(SetDrive(0.0));
     // The settings go on moving after the last hit.
     rig.act(Stop);
     for i in 0..12_000 {
@@ -424,17 +424,15 @@ fn the_renderer_knows_when_everything_has_died_away() {
     assert!(end - heard < 48_000);
 }
 
-/// A long kick sent to an effect, after some actions, with a change
+/// A long kick, quiet enough to stay clear of the limiter, sent to an effect, after some actions, with a change
 /// `moment` frames after it. Only what comes back from the effects.
 fn kick_with_change(set_up: &[Action], change: Option<Action>, moment: usize) -> Vec<f64> {
     let render = |wet: bool| {
         let mut rig = Rig::with_block(48_000.0, 48);
-        let long = SetKnob {
-            track: KICK,
-            knob: Knob::Decay,
-            value: 100.0,
-        };
-        rig.act(long);
+        for (knob, value) in [(Knob::Decay, 100.0), (Knob::Level, 20.0)] {
+            let track = KICK;
+            rig.act(SetKnob { track, knob, value });
+        }
         for &action in set_up {
             if wet || !matches!(action, SetSends { .. }) {
                 rig.act(action);
@@ -508,7 +506,7 @@ fn changing_the_tempo_or_any_setting_while_the_effects_ring_does_not_click() {
             for start in [moment].into_iter().chain(later) {
                 // The swings of a 50 Hz tone, as loud as this one can get.
                 let jump = biggest_jump(&changed[start - 1..start + 2400]);
-                assert!(jump < 0.03, "{change:?} at {moment}: {jump}");
+                assert!(jump < 0.012, "{change:?} at {moment}: {jump}");
             }
         }
     }

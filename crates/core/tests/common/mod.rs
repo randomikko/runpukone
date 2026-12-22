@@ -1,7 +1,7 @@
 //! Drives the core the way the app does: actions in, audio and reports out.
 #![allow(dead_code)]
 
-use runpukone_core::{Action, Controller, Hit, Renderer, new_core};
+use runpukone_core::{Action, Controller, Hit, Renderer, new_core_with_seed};
 
 // Tracks, in the order given in the spec.
 pub const KICK: usize = 0;
@@ -19,6 +19,8 @@ pub struct Rig {
     pub left: Vec<f64>,
     pub right: Vec<f64>,
     pub hits: Vec<Hit>,
+    /// How many frames what is heard trails what has been rendered.
+    pub latency: usize,
     block: usize,
 }
 
@@ -28,13 +30,19 @@ impl Rig {
     }
 
     pub fn with_block(sample_rate: f64, block: usize) -> Self {
-        let (controller, renderer) = new_core(sample_rate);
+        Self::with_seed(sample_rate, block, 1)
+    }
+
+    /// The seed decides which steps with a probability play.
+    pub fn with_seed(sample_rate: f64, block: usize, seed: u64) -> Self {
+        let (controller, renderer) = new_core_with_seed(sample_rate, seed);
         Self {
             controller,
             renderer,
             left: vec![],
             right: vec![],
             hits: vec![],
+            latency: 0,
             block,
         }
     }
@@ -74,7 +82,8 @@ impl Rig {
             self.right.resize(stop, 0.0);
             self.renderer
                 .render(&mut self.left[start..], &mut self.right[start..]);
-            self.controller.update(stop as u64);
+            let heard = stop.saturating_sub(self.latency);
+            self.controller.update(heard as u64);
             self.hits.extend(self.controller.take_hits());
         }
         self

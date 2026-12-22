@@ -5,7 +5,15 @@ A standalone drum machine for the Mac: a step sequencer that plays synthesized d
 ## Language
 
 **Step**:
-One slot in a track's sequence. It is either off or holds one hit.
+One slot in a track's sequence. It is either off or holds a hit, which its ratchet can split into several.
+
+**Probability**:
+How often a step plays when it comes up, 0 to 100%. It is decided once each time, for all of the step's hits.
+_Avoid_: Chance
+
+**Ratchet**:
+The number of hits, 1 to 4, spaced evenly within a step.
+_Avoid_: Roll, repeat
 
 **Track**:
 One row of steps that plays one voice.
@@ -25,6 +33,10 @@ _Avoid_: Measure, loop
 **Pattern**:
 The steps and track lengths of all 8 tracks together. It holds no sound settings.
 _Avoid_: Loop, sequence
+
+**Take**:
+Everything done from when recording starts during playback until it or playback stops. Undo takes it back as one edit.
+_Avoid_: Recording (for the result)
 
 **Kit**:
 The sound settings of all 8 voices. A project has exactly one, shared by all its patterns.
