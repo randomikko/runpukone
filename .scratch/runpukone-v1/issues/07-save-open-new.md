@@ -6,9 +6,9 @@
 
 **Blocked by:** 04 (Velocity, track length and swing), 05 (Voice knobs, mute and solo)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] Cmd+S, Cmd+O and Cmd+N save, open and create a project
+- [x] Cmd+S, Cmd+O and Cmd+N save, open and create a project
 - [x] The file is JSON with a format version number
 - [x] A reopened project has the same steps, track lengths, kit, mute, solo, tempo and swing
 - [x] A demo beat is loaded at first launch, and pressing Space plays it
@@ -19,7 +19,7 @@
 
 ## Comments
 
-Everything is built. The first box is open only because the Mac's own file dialogs have never been shown: they would have appeared on the user's screen. Tick it after the first hand check below.
+Everything is built. The user has saved and opened a project with the Mac's own file dialogs and confirmed that it loaded correctly. Cmd+N, which has no dialog, was checked off-screen.
 
 Cmd+S asks for a file the first time and then saves to it. Shift+Cmd+S, which the ticket didn't ask for, saves to another file, because otherwise a project whose folder has gone could not be saved at all. The window's title shows the project's name and whether it has been edited.
 
@@ -39,6 +39,6 @@ For later tickets:
 
 To check by hand, with `cargo run --release`:
 
-- Save with Cmd+S, change something, and open the file again with Cmd+O. The dialogs should slide down from the window, and the beat should keep playing meanwhile.
+- Open a project while a beat plays. The beat should keep playing meanwhile.
 - Quit with Cmd+Q, and with Quit in the Dock while the window is hidden or minimized, after changing something. The app should come forward and ask.
 - The demo beat sounds good.

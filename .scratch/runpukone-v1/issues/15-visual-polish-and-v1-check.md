@@ -4,7 +4,7 @@
 
 **What to build:** The app gets its final look, and we confirm that v1 meets the spec's definition of finished.
 
-**Blocked by:** 02 (Follow the Mac's audio output), 08 (Autosave and crash recovery), 10 (Probability and ratchet), 11 (Live recording), 14 (WAV export)
+**Blocked by:** 02 (Follow the Mac's audio output), 08 (Autosave and crash recovery), 10 (Probability and ratchet), 11 (Live recording), 14 (WAV export), 16 (Edit one pattern while another plays)
 
 **Status:** ready-for-agent
 
