@@ -7,6 +7,7 @@
 mod controller;
 mod demo;
 mod glide;
+mod history;
 mod kit;
 mod messages;
 mod mixer;

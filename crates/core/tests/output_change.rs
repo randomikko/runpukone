@@ -161,3 +161,29 @@ fn a_project_loaded_all_at_once_survives_a_move() {
     assert!(moved.left[1000..] == native.left[..]);
     assert!(moved.right[1000..] == native.right[..]);
 }
+
+#[test]
+fn undone_and_redone_edits_survive_a_move() {
+    let mut rig = Rig::with_block(48_000.0, 1000);
+    rig.steps(&[0, 1])
+        .act(SetTempo(240.0))
+        .act(SetTrackLength {
+            track: 0,
+            length: 2,
+        })
+        .act(SetTempo(60.0))
+        .act(ToggleMute { track: 0 });
+    rig.act(Undo).act(Undo).act(Undo).act(Redo).render(1000);
+    let before = rig.controller.state().clone();
+    rig.renderer.set_sample_rate(96_000.0);
+    rig.act(Play).render(12_001);
+    assert_eq!(rig.controller.state().project, before.project);
+    // At 240 BPM and 96 kHz a step lasts 6000 samples.
+    assert_eq!(rig.hit_frames(), [1000, 7000, 13_000]);
+
+    // And the history itself is still there.
+    rig.act(Redo).render(24_000);
+    rig.act(Undo).act(Undo);
+    assert_eq!(rig.controller.state().project.tempo, 240.0);
+    assert_eq!(rig.controller.state().project.pattern.tracks[0].length, 16);
+}

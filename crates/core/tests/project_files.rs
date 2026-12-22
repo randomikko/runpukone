@@ -401,3 +401,50 @@ fn saving_keeps_the_permissions_of_the_file_and_follows_links() {
     reopened.controller.open(&path).unwrap();
     assert_eq!(reopened.controller.state().project.tempo, 99.0);
 }
+
+#[test]
+fn undo_cannot_go_back_into_the_previous_project() {
+    let (_folder, path) = new_file();
+    let mut other = Rig::new(48_000.0);
+    other.act(SetTempo(99.0)).controller.save(&path).unwrap();
+
+    let replace: [fn(&mut Rig, &Path); 3] = [
+        |rig, _| rig.controller.new_project(),
+        |rig, _| rig.controller.load_demo(),
+        |rig, path| rig.controller.open(path).unwrap(),
+    ];
+    for replace in replace {
+        let mut rig = Rig::new(48_000.0);
+        change_everything(&mut rig);
+        rig.act(Undo).act(BeginEdit).act(SetTempo(77.0));
+        replace(&mut rig, &path);
+        let project = rig.controller.state().project.clone();
+        for action in [EndEdit, Undo, Redo] {
+            rig.act(action);
+            assert_eq!(rig.controller.state().project, project, "{action:?}");
+        }
+        // And edits to the new project can be undone.
+        rig.act(ToggleMute { track: 0 }).act(Undo).act(Undo);
+        assert_eq!(rig.controller.state().project, project);
+    }
+
+    // Neither a save nor a failed open forgets anything.
+    let mut rig = Rig::new(48_000.0);
+    rig.act(SetTempo(77.0)).controller.save(&path).unwrap();
+    assert!(rig.controller.open(&path.with_extension("nope")).is_err());
+    rig.act(Undo);
+    assert_eq!(rig.controller.state().project.tempo, 120.0);
+}
+
+#[test]
+fn undoing_back_to_the_saved_project_leaves_nothing_to_save() {
+    let (_folder, path) = new_file();
+    let mut rig = Rig::new(48_000.0);
+    rig.steps(&[0]).controller.save(&path).unwrap();
+    rig.steps(&[1]).act(Undo);
+    assert!(!rig.controller.has_unsaved_changes());
+    rig.act(Undo);
+    assert!(rig.controller.has_unsaved_changes());
+    rig.act(Redo);
+    assert!(!rig.controller.has_unsaved_changes());
+}

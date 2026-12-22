@@ -1,7 +1,7 @@
 //! Draws the core's state and turns clicks and keys into actions.
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CursorIcon, DragValue, FontId, Key, Rect, Response, RichText,
+    self, Align, Align2, Color32, CursorIcon, DragValue, FontId, Id, Key, Rect, Response, RichText,
     Role, Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 use runpukone_core::{
@@ -60,6 +60,10 @@ pub struct App {
     /// The track whose knobs are shown.
     selected: usize,
     pressed: Option<PressedStep>,
+    /// The number field that was being typed into in the last frame.
+    typing: Option<Id>,
+    /// Whether an undo step is being made.
+    editing: bool,
 }
 
 /// A step that the mouse button is being held down on.
@@ -72,6 +76,8 @@ struct PressedStep {
     y: f32,
     /// Whether the pointer has moved far enough to set the velocity.
     dragged: bool,
+    /// Whether the rest of the press does nothing: see [`App::let_go`].
+    over: bool,
 }
 
 impl App {
@@ -93,6 +99,57 @@ impl App {
             title: String::new(),
             selected: 0,
             pressed: None,
+            typing: None,
+            editing: false,
+        }
+    }
+
+    /// Everything done in one frame is one undo step, and [`Self::end_edit`]
+    /// lets it go on for longer. Asking in every frame what is held down, and
+    /// not waiting for a drag to report its end, means that no end is missed.
+    fn begin_edit(&mut self, ui: &Ui) {
+        let pressed = ui.input(|input| input.pointer.primary_pressed());
+        if pressed {
+            // Normally gone already, unless its release was never reported.
+            self.pressed = None;
+        }
+        if pressed || !self.editing {
+            self.controller.apply(Action::BeginEdit);
+            self.editing = true;
+        }
+    }
+
+    /// Ends the undo step, unless a mouse button or an arrow key, which moves a
+    /// slider, is held down, or a number is being typed.
+    fn end_edit(&mut self, ui: &Ui) {
+        const ARROWS: [Key; 4] = [
+            Key::ArrowUp,
+            Key::ArrowDown,
+            Key::ArrowLeft,
+            Key::ArrowRight,
+        ];
+        let typing = ui
+            .ctx()
+            .text_edit_focused()
+            .then(|| ui.memory(|memory| memory.focused()))
+            .flatten();
+        let same_field = typing.is_some() && (self.typing.is_none() || self.typing == typing);
+        self.typing = typing;
+        let held = ui.input(|input| {
+            input.pointer.any_down() || ARROWS.iter().any(|&arrow| input.key_down(arrow))
+        });
+        if !same_field && !held {
+            self.controller.apply(Action::EndEdit);
+            self.editing = false;
+        }
+    }
+
+    /// Ends any drag, though the mouse button may still be down.
+    fn let_go(&mut self, ui: &Ui) {
+        ui.ctx().stop_dragging();
+        if let Some(press) = &mut self.pressed {
+            press.dragged = false;
+            press.over = true;
         }
     }
 
@@ -318,6 +375,7 @@ impl App {
                 before,
                 y: pointer.y,
                 dragged: false,
+                over: false,
             });
         }
         let Some(press) = &mut self.pressed else {
@@ -331,7 +389,11 @@ impl App {
         if (press.track, press.step) != (track, step) {
             return;
         }
-        if down {
+        if press.over {
+            if !down {
+                self.pressed = None;
+            }
+        } else if down {
             let up = pointer.map_or(0.0, |pointer| press.y - pointer.y);
             press.dragged |= up.abs() > SLACK;
             if press.dragged {
@@ -372,8 +434,14 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.follow_playback();
+        self.begin_edit(ui);
+        // Undo and requests are taken out before the widgets are drawn, but
+        // applied after they have handled what came before.
+        let mut undo_keys = undo_keys_pressed(ui);
         let mut request = None;
-        if !self.files.is_asking() {
+        if self.files.is_asking() {
+            undo_keys.clear();
+        } else {
             self.take_keys(ui);
             request = request_made(ui);
         }
@@ -397,12 +465,27 @@ impl eframe::App for App {
                 ui.add_space(16.0);
                 self.knobs(ui);
             });
+        let lost_focus = |input: &egui::InputState| {
+            let mut events = input.events.iter();
+            events.any(|event| *event == egui::Event::WindowFocused(false))
+        };
+        if !undo_keys.is_empty() || request.is_some() || ui.input(lost_focus) {
+            // Or the next movement would bring the undone change back, or change
+            // a project that has just been opened. And if the window loses
+            // focus, the release may never be reported.
+            self.let_go(ui);
+            ui.ctx().request_repaint();
+        }
+        for action in undo_keys {
+            self.controller.apply(action);
+        }
         if let Some(request) = request {
             self.files
                 .request(request, &mut self.controller, ui.ctx(), frame);
         }
         self.files
             .show_message(&mut self.controller, ui.ctx(), frame);
+        self.end_edit(ui);
         self.show_unsaved_changes(ui.ctx());
         if self.controller.state().playing {
             ui.ctx().request_repaint();
@@ -621,6 +704,31 @@ fn request_made(ui: &Ui) -> Option<Request> {
             }
             _ => None,
         })
+    })
+}
+
+/// Takes Cmd+Z and Shift+Cmd+Z away from egui, whose number fields would
+/// otherwise undo their text by themselves. Holding the keys down repeats.
+fn undo_keys_pressed(ui: &Ui) -> Vec<Action> {
+    ui.input_mut(|input| {
+        let mut actions = Vec::new();
+        input.events.retain(|event| match event {
+            egui::Event::Key {
+                key: Key::Z,
+                pressed: true,
+                modifiers,
+                ..
+            } if modifiers.command && !modifiers.alt => {
+                actions.push(if modifiers.shift {
+                    Action::Redo
+                } else {
+                    Action::Undo
+                });
+                false
+            }
+            _ => true,
+        });
+        actions
     })
 }
 

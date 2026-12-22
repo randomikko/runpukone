@@ -5,6 +5,7 @@ use std::path::Path;
 use rtrb::{Consumer, Producer};
 
 use crate::demo;
+use crate::history::History;
 use crate::kit::Knob;
 use crate::messages::{Command, Hit, Report};
 use crate::pattern::Step;
@@ -53,6 +54,16 @@ pub enum Action {
     ToggleSolo {
         track: usize,
     },
+    /// Starts an edit made of several actions, such as a drag. Undo treats
+    /// everything up to [`Action::EndEdit`] as one edit. Edits don't nest:
+    /// beginning another one ends this one.
+    BeginEdit,
+    EndEdit,
+    /// Takes back the latest edit to the project. Playback goes on.
+    Undo,
+    /// Brings back the latest edit that was undone, unless the project has been
+    /// edited since.
+    Redo,
 }
 
 /// What the interface draws.
@@ -78,6 +89,7 @@ pub struct Controller {
     state: State,
     /// The project as it was last saved, opened or started.
     saved: Project,
+    history: History,
 }
 
 impl Controller {
@@ -95,6 +107,7 @@ impl Controller {
                 playheads: None,
             },
             saved: Project::default(),
+            history: History::new(Project::default()),
         }
     }
 
@@ -170,7 +183,26 @@ impl Controller {
                 self.state.project.silencing.soloed[track] = on;
                 self.send(Command::SetSolo { track, on });
             }
+            Action::BeginEdit => self.history.begin(&self.state.project),
+            Action::EndEdit => self.history.end(&self.state.project),
+            Action::Undo => {
+                if let Some(project) = self.history.undo(&self.state.project) {
+                    self.set_project(project);
+                }
+            }
+            Action::Redo => {
+                if let Some(project) = self.history.redo(&self.state.project) {
+                    self.set_project(project);
+                }
+            }
         }
+        self.history.follow(&self.state.project);
+    }
+
+    /// Makes the project as it is now the furthest that undo goes back, as
+    /// when it has just been opened or created.
+    pub fn clear_history(&mut self) {
+        self.history.clear(&self.state.project);
     }
 
     /// Starts an empty project, dropping any unsaved changes.
@@ -234,6 +266,52 @@ impl Controller {
         std::mem::take(&mut self.hits)
     }
 
+    /// Changes to another project, telling the renderer only what differs.
+    /// Playback goes on.
+    fn set_project(&mut self, project: Project) {
+        let old = std::mem::replace(&mut self.state.project, project.clone());
+        // Taken apart so that a new field can't be forgotten here.
+        let Project {
+            tempo,
+            swing,
+            pattern,
+            kit,
+            silencing,
+        } = project;
+        if tempo != old.tempo {
+            self.send(Command::SetTempo(tempo));
+        }
+        if swing != old.swing {
+            self.send(Command::SetSwing(swing));
+        }
+        for track in 0..TRACKS {
+            let (to, from) = (&pattern.tracks[track], &old.pattern.tracks[track]);
+            for (step, to) in to.steps.into_iter().enumerate() {
+                if to != from.steps[step] {
+                    self.send(Command::SetStep { track, step, to });
+                }
+            }
+            if to.length != from.length {
+                let length = to.length;
+                self.send(Command::SetTrackLength { track, length });
+            }
+            for &knob in Knob::of(track) {
+                let value = kit.get(track, knob);
+                if value != old.kit.get(track, knob) {
+                    self.send(Command::SetKnob { track, knob, value });
+                }
+            }
+            let on = silencing.muted[track];
+            if on != old.silencing.muted[track] {
+                self.send(Command::SetMute { track, on });
+            }
+            let on = silencing.soloed[track];
+            if on != old.silencing.soloed[track] {
+                self.send(Command::SetSolo { track, on });
+            }
+        }
+    }
+
     fn edit_step(&mut self, track: usize, step: usize, edit: impl FnOnce(&mut Step)) {
         let to = &mut self.state.project.pattern.tracks[track].steps[step];
         edit(to);
@@ -244,45 +322,8 @@ impl Controller {
     /// Starts over with another project. All ways to do that come through here.
     fn replace_project(&mut self, project: Project) {
         self.set_project(project);
+        self.clear_history();
         self.saved = self.state.project.clone();
-    }
-
-    /// Changes to another project, telling the renderer only what differs. A
-    /// playing beat carries on from where it is.
-    fn set_project(&mut self, project: Project) {
-        let old = std::mem::replace(&mut self.state.project, project.clone());
-        if project.tempo != old.tempo {
-            self.send(Command::SetTempo(project.tempo));
-        }
-        if project.swing != old.swing {
-            self.send(Command::SetSwing(project.swing));
-        }
-        for track in 0..TRACKS {
-            let (new_track, old_track) = (project.pattern.tracks[track], old.pattern.tracks[track]);
-            for (step, to) in new_track.steps.into_iter().enumerate() {
-                if to != old_track.steps[step] {
-                    self.send(Command::SetStep { track, step, to });
-                }
-            }
-            let length = new_track.length;
-            if length != old_track.length {
-                self.send(Command::SetTrackLength { track, length });
-            }
-            for &knob in Knob::of(track) {
-                let value = project.kit.get(track, knob);
-                if value != old.kit.get(track, knob) {
-                    self.send(Command::SetKnob { track, knob, value });
-                }
-            }
-            let on = project.silencing.muted[track];
-            if on != old.silencing.muted[track] {
-                self.send(Command::SetMute { track, on });
-            }
-            let on = project.silencing.soloed[track];
-            if on != old.silencing.soloed[track] {
-                self.send(Command::SetSolo { track, on });
-            }
-        }
     }
 
     fn clear_playheads(&mut self) {
