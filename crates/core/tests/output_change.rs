@@ -416,3 +416,32 @@ fn work_restored_after_a_crash_survives_a_move() {
     let project = |rig: &Rig| rig.controller.state().project.clone();
     assert_eq!(project(&rig), project(&crashed));
 }
+
+#[test]
+fn the_longest_echo_fits_after_a_move() {
+    // A half note at the slowest tempo lasts 12 seconds.
+    let set_up = |rig: &mut Rig| {
+        let sends = Sends {
+            reverb: 0.0,
+            delay: 100.0,
+        };
+        rig.act(SetTempo(10.0))
+            .act(SetSends { track: 6, sends })
+            .act(SetDelay(Delay {
+                time: NoteLength::Half,
+                ..Delay::default()
+            }));
+    };
+    let mut moved = Rig::new(48_000.0);
+    set_up(&mut moved);
+    moved.render(1000);
+    moved.renderer.set_sample_rate(96_000.0);
+    moved.act(PlayVoice { track: 6 }).render(1_160_000);
+
+    let mut native = Rig::new(96_000.0);
+    set_up(&mut native);
+    native.act(PlayVoice { track: 6 }).render(1_160_000);
+
+    assert!(moved.left[1000..] == native.left[..]);
+    assert!(native.left[1_152_000..].iter().any(|s| s.abs() > 0.01));
+}

@@ -20,6 +20,9 @@ fn every_second_step_is_late_by_an_exact_number_of_samples() {
         (60.0, 120.0, 48_000.0, [0, 7200, 12_000, 19_200]),
         (75.0, 120.0, 48_000.0, [0, 9000, 12_000, 21_000]),
         (75.0, 40.0, 96_000.0, [0, 54_000, 72_000, 126_000]),
+        // The slowest and the fastest tempo.
+        (75.0, 10.0, 48_000.0, [0, 108_000, 144_000, 252_000]),
+        (75.0, 400.0, 48_000.0, [0, 2700, 3600, 6300]),
         // Two steps last 10 285.714… samples: each start is rounded on its own.
         (62.5, 140.0, 48_000.0, [0, 6429, 10_286, 16_714]),
     ] {
@@ -119,6 +122,7 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_step() {
     let mut rig = Rig::with_block(RATES[0], 1000);
     rig.steps(&(0..16).collect::<Vec<_>>()).act(Play);
     let (mut rate, mut bpm, mut swing) = (RATES[0], 120.0, 50.0);
+    let mut step_frames = rate * 15.0 / bpm;
     // Steps since the start as a metronome without swing would count them.
     let mut elapsed = 0.0;
     let mut pair_swing = swing;
@@ -131,7 +135,7 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_step() {
     for _ in 0..20_000 {
         match roll(6) {
             0 => {
-                bpm = 40.0 + f64::from(roll(2001)) / 10.0;
+                bpm = 10.0 + f64::from(roll(3901)) / 10.0;
                 rig.act(SetTempo(bpm));
             }
             1 => {
@@ -144,7 +148,7 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_step() {
             }
             _ => {}
         }
-        let step_frames = rate * 15.0 / bpm;
+        let before = std::mem::replace(&mut step_frames, rate * 15.0 / bpm);
         let (start, frames) = (rig.left.len(), 1 + roll(900) as usize);
         rig.render(frames);
         for hit in rig.hits.drain(..) {
@@ -156,8 +160,8 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_step() {
                 (count - 1) as f64 + pair_swing / 50.0
             };
             let played = elapsed + (hit.frame - start as u64) as f64 / step_frames;
-            // Rounding to a sample, possibly at the rate before a change.
-            let off = (played - expected).abs() * step_frames;
+            // Rounding to a sample, possibly at the pace before a change.
+            let off = (played - expected).abs() * step_frames.min(before);
             assert!(off < 1.5, "step {count} is off by {off} samples");
             count += 1;
         }

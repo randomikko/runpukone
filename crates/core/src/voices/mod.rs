@@ -99,9 +99,9 @@ struct Struck<S> {
     /// Whether `current` has yet to give its first sample.
     unheard: bool,
     /// Strikes that were cut off, newest first, fading out so they don't
-    /// click. A fade is over in 17 ms and the fastest ratchet strikes every 8 ms,
-    /// so there are at most three at once.
-    fading: [Option<(S, Decay)>; 3],
+    /// click. A fade is over in 18 ms and the fastest ratchet strikes every
+    /// 4.7 ms, so there are at most four at once.
+    fading: [Option<(S, Decay)>; 4],
 }
 
 impl<S: Sound> Struck<S> {
@@ -113,7 +113,7 @@ impl<S: Sound> Struck<S> {
             noise: Noise::new(seed, sample_rate),
             current: None,
             unheard: false,
-            fading: [None; 3],
+            fading: [None; 4],
         })
     }
 }

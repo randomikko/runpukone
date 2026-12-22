@@ -50,7 +50,12 @@ fn every_track_plays_its_own_steps_on_the_exact_sample() {
 #[test]
 fn hits_start_on_the_exact_sample_at_other_tempos_and_sample_rates() {
     for (bpm, sample_rate, expected) in [
-        (40.0, 48_000.0, [0, 18_000, 36_000, 54_000]),
+        // The slowest and the fastest there are.
+        (10.0, 48_000.0, [0, 72_000, 144_000, 216_000]),
+        (10.0, 192_000.0, [0, 288_000, 576_000, 864_000]),
+        (400.0, 48_000.0, [0, 1800, 3600, 5400]),
+        // 1653.75 samples per step.
+        (400.0, 44_100.0, [0, 1654, 3308, 4961]),
         (125.0, 44_100.0, [0, 5_292, 10_584, 15_876]),
         // 5142.857… samples per step: each start is rounded on its own.
         (140.0, 48_000.0, [0, 5_143, 10_286, 15_429]),
@@ -94,7 +99,7 @@ fn sweeping_the_tempo_never_loses_or_repeats_a_step() {
     let mut rig = Rig::with_block(44_100.0, 64);
     rig.steps(&(0..16).collect::<Vec<_>>()).act(Play);
     for i in 0..4000 {
-        rig.act(SetTempo(if i % 7 < 3 { 40.0 } else { 239.7 }))
+        rig.act(SetTempo(if i % 7 < 3 { 10.0 } else { 399.7 }))
             .render(64);
     }
     assert!(rig.hits.len() > 30);
@@ -104,18 +109,18 @@ fn sweeping_the_tempo_never_loses_or_repeats_a_step() {
 }
 
 #[test]
-fn tempo_stays_between_40_and_240_bpm() {
-    for (asked, step_frames) in [(1.0, 18_000), (1000.0, 3_000)] {
+fn tempo_stays_between_10_and_400_bpm() {
+    for (asked, step_frames) in [(1.0, 72_000), (1000.0, 1_800)] {
         let mut rig = Rig::new(48_000.0);
         rig.steps(&[0, 1])
             .act(SetTempo(asked))
             .act(SetTempo(f64::NAN))
             .act(Play)
-            .render(18_001);
+            .render(72_001);
         assert_eq!(rig.hits[1].frame, step_frames);
         assert_eq!(
             rig.controller.state().project.tempo,
-            asked.clamp(40.0, 240.0)
+            asked.clamp(10.0, 400.0)
         );
     }
 }

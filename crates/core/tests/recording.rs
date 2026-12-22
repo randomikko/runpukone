@@ -194,6 +194,50 @@ fn nearest_is_measured_in_time_when_swing_makes_steps_uneven() {
 }
 
 #[test]
+fn a_hit_snaps_as_exactly_at_the_slowest_and_the_fastest_tempo() {
+    // With 75% swing the second step starts three quarters of the way to the
+    // third: on 108 000 of 144 000 frames at 10 BPM, and 2700 of 3600 at 400.
+    for (tempo, played_at, step) in [
+        (10.0, 53_900, 0),
+        (10.0, 54_100, 1),
+        (10.0, 125_900, 1),
+        (10.0, 126_100, 2),
+        (400.0, 1300, 0),
+        (400.0, 1400, 1),
+        (400.0, 3100, 1),
+        (400.0, 3200, 2),
+        (400.0, 4900, 2),
+        (400.0, 5000, 3),
+    ] {
+        // The longest is many steps at 400 BPM.
+        for latency in [0, 1000, 20_000] {
+            let mut rig = Rig::with_block(48_000.0, 100);
+            rig.latency = latency;
+            rig.act(SetTempo(tempo)).act(SetSwing(75.0));
+            rig.act(ToggleRecording).act(Play);
+            rig.render(played_at + latency);
+            rig.act(PlayVoice { track: SNARE });
+            let name = format!("at {played_at}, {tempo} BPM, latency {latency}");
+            assert_eq!(steps_on(&rig, SNARE), [(step, 100)], "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_hit_that_snaps_forward_sounds_once_at_the_slowest_and_the_fastest_tempo() {
+    // Just before step 2, and then the same step a bar later.
+    for (tempo, played_at, bar) in [(10.0, 71_000, 1_152_000), (400.0, 1500, 28_800)] {
+        let mut rig = Rig::with_block(48_000.0, 100);
+        rig.act(SetTempo(tempo)).act(ToggleRecording).act(Play);
+        rig.render(played_at).act(PlayVoice { track: SNARE });
+        rig.render(bar + 2000);
+        let step_2 = bar as u64 / 16 + bar as u64;
+        let expected = [(played_at as u64, None), (step_2, Some(1))];
+        assert_eq!(hits_on(&rig, SNARE), expected, "{tempo} BPM");
+    }
+}
+
+#[test]
 fn a_hit_follows_the_track_s_own_length() {
     // With 3 steps, the fifth step of the bar is the track's second. The kick
     // still has 16.

@@ -16,11 +16,31 @@ pub enum SampleFormat {
     Float32,
 }
 
+impl SampleFormat {
+    /// How many frames fit in a file, which gives its size in 32 bits.
+    pub(crate) fn most_frames(self) -> u32 {
+        (u32::MAX - LONGEST_HEADER) / u32::from(self.frame_bytes())
+    }
+
+    fn frame_bytes(self) -> u16 {
+        CHANNELS * self.bits() / 8
+    }
+
+    fn bits(self) -> u16 {
+        match self {
+            Self::Int24 => 24,
+            Self::Float32 => 32,
+        }
+    }
+}
+
 /// The loudest sample that 24 bits hold, both above and below zero.
 pub(crate) const INT24_LOUDEST: f64 = 8_388_607.0 / INT24_SCALE;
 const INT24_SCALE: f64 = 8_388_608.0;
 
 const CHANNELS: u16 = 2;
+/// The bytes of a file before its samples, at most.
+const LONGEST_HEADER: u32 = 58;
 
 pub(crate) struct WavWriter {
     file: BufWriter<File>,
@@ -65,11 +85,11 @@ impl WavWriter {
     }
 
     fn write_header(&mut self) -> io::Result<()> {
-        let (tag, bits): (u16, u16) = match self.format {
-            SampleFormat::Int24 => (1, 24),
-            SampleFormat::Float32 => (3, 32),
+        let tag: u16 = match self.format {
+            SampleFormat::Int24 => 1,
+            SampleFormat::Float32 => 3,
         };
-        let frame_bytes = CHANNELS * bits / 8;
+        let frame_bytes = self.format.frame_bytes();
         let data_bytes = self.frames * u32::from(frame_bytes);
 
         let mut format = Vec::new();
@@ -78,7 +98,7 @@ impl WavWriter {
         format.extend(self.sample_rate.to_le_bytes());
         format.extend((self.sample_rate * u32::from(frame_bytes)).to_le_bytes());
         format.extend(frame_bytes.to_le_bytes());
-        format.extend(bits.to_le_bytes());
+        format.extend(self.format.bits().to_le_bytes());
         let mut chunks = Vec::new();
         if self.format == SampleFormat::Float32 {
             // Anything but whole numbers has to state the size of further

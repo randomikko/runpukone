@@ -58,12 +58,12 @@ pub const TRACK_NAMES: [&str; TRACKS] = [
     "Rimshot",
     "Cowbell",
 ];
-/// How many bars an export can have. Even at the slowest tempo they fit in a
-/// WAV file, which can't be larger than 4 GB.
+/// How many bars an export can have. At slow tempos fewer fit in a WAV file: see
+/// [`ExportSettings::check_length`].
 pub const EXPORT_BARS_RANGE: std::ops::RangeInclusive<u32> = 1..=999;
 pub(crate) const CLOSED_HAT: usize = 3;
 pub(crate) const OPEN_HAT: usize = 4;
-pub const TEMPO_RANGE: std::ops::RangeInclusive<f64> = 40.0..=240.0;
+pub const TEMPO_RANGE: std::ops::RangeInclusive<f64> = 10.0..=400.0;
 pub const DEFAULT_TEMPO: f64 = 120.0;
 /// How much of every two steps the first one takes, in percent. At 50 the beat
 /// is straight, and above that every second step comes late.

@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::task::Poll;
+use std::time::Duration;
 
 use eframe::egui::{self, DragValue, Key, Modifiers, ProgressBar, RichText, Ui, vec2};
 use runpukone_core::{
@@ -12,7 +13,7 @@ use runpukone_core::{
 
 use crate::dialogs::{self, Choice};
 use crate::files::Files;
-use crate::ui::look::{ACCENT, ACCENT_DIM, LIGHT, PANEL, strong};
+use crate::ui::look::{ACCENT, ACCENT_DIM, LIGHT, PANEL, TEXT_DIM, strong};
 
 /// The buttons fit in a row of this height.
 const BUTTON_HEIGHT: f32 = 28.0;
@@ -132,7 +133,12 @@ impl Exporter {
     }
 
     /// Shows the choices, if they are being made.
-    pub fn show_choices(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+    pub fn show_choices(
+        &mut self,
+        controller: &Controller,
+        ctx: &egui::Context,
+        frame: &eframe::Frame,
+    ) {
         if !self.choosing {
             return;
         }
@@ -141,7 +147,9 @@ impl Exporter {
             !egui::Popup::is_any_open(ctx) && ctx.memory(|memory| memory.focused().is_none());
         let pressed =
             |key| keys_are_free && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        let mut go_on = pressed(Key::Enter);
+        let tempo = controller.state().project.tempo;
+        let fits = self.settings.check_length(tempo);
+        let mut go_on = pressed(Key::Enter) && fits.is_ok();
         let mut cancel = pressed(Key::Escape);
         egui::Modal::new(egui::Id::unique("export"))
             .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(20.0))
@@ -150,12 +158,13 @@ impl Exporter {
                 let title = format!("Export pattern {}", self.settings.pattern + 1);
                 ui.label(RichText::new(title).font(strong(16.0)).color(LIGHT));
                 ui.add_space(8.0);
-                self.choices(ui);
+                self.choices(ui, tempo);
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
                     let label = RichText::new("Choose folder…").color(PANEL);
                     let button = egui::Button::new(label).fill(ACCENT);
-                    go_on |= ui.add(button.min_size(vec2(88.0, 28.0))).clicked();
+                    let button = button.min_size(vec2(88.0, 28.0));
+                    go_on |= ui.add_enabled(fits.is_ok(), button).clicked();
                     let button = egui::Button::new("Cancel").min_size(vec2(88.0, 28.0));
                     cancel |= ui.add(button).clicked();
                 });
@@ -169,7 +178,8 @@ impl Exporter {
         }
     }
 
-    fn choices(&mut self, ui: &mut Ui) {
+    fn choices(&mut self, ui: &mut Ui, tempo: f64) {
+        let length = shown_length(self.settings.length(tempo));
         let ExportSettings {
             pattern,
             bars,
@@ -194,7 +204,10 @@ impl Exporter {
 
                 ui.label("Bars");
                 let value = DragValue::new(bars).range(EXPORT_BARS_RANGE).speed(0.1);
-                ui.add_sized([72.0, 24.0], value);
+                ui.horizontal(|ui| {
+                    ui.add_sized([72.0, 24.0], value);
+                    ui.label(RichText::new(length).color(TEXT_DIM));
+                });
                 ui.end_row();
 
                 ui.label("Files");
@@ -232,8 +245,22 @@ impl Exporter {
         let layout = egui::Layout::top_down(egui::Align::Min);
         ui.allocate_ui_with_layout(size, layout, |ui| {
             ui.set_min_height(size.y);
-            ui.label(details);
+            match self.settings.check_length(tempo) {
+                Ok(()) => ui.label(details),
+                Err(problem) => ui.colored_label(ACCENT, problem.to_string()),
+            };
         });
+    }
+}
+
+/// In whole seconds, such as "1 h 2 min 3 s".
+fn shown_length(length: Duration) -> String {
+    let seconds = length.as_secs_f64().round() as u64;
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    match (hours, minutes) {
+        (0, 0) => format!("{seconds} s"),
+        (0, _) => format!("{minutes} min {seconds} s"),
+        _ => format!("{hours} h {minutes} min {seconds} s"),
     }
 }
 

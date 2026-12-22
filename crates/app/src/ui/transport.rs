@@ -2,13 +2,15 @@
 //! project as a whole.
 
 use eframe::egui::{
-    self, Align, Align2, Button, FontId, Key, KeyboardShortcut, Modifiers, Role, Sense, Stroke, Ui,
-    WidgetInfo, containers::menu::MenuButton, vec2,
+    self, Align, Align2, Button, DragValue, FontId, Key, KeyboardShortcut, Modifiers, RichText,
+    Role, Sense, Stroke, Ui, WidgetInfo, containers::menu::MenuButton, vec2,
 };
 use runpukone_core::{Action, SWING_RANGE, TEMPO_RANGE};
 
 use super::App;
-use super::look::{ACCENT, CORNERS, GAP, Lit, PANEL, TEXT, TEXT_DIM, draw_focus, triangle};
+use super::look::{
+    ACCENT, CORNERS, GAP, Lit, PANEL, TEXT, TEXT_DIM, draw_button, draw_focus, triangle,
+};
 use crate::files::Request;
 
 const HEIGHT: f32 = 36.0;
@@ -29,15 +31,11 @@ impl App {
             self.play_button(ui);
             self.record_button(ui);
             ui.add_space(16.0);
-            let mut tempo = self.controller.state().project.tempo;
-            let slider = egui::Slider::new(&mut tempo, TEMPO_RANGE)
-                .text("Tempo")
-                .suffix(" BPM")
-                .fixed_decimals(1);
-            if labelled_slider(ui, 236.0, 78.0, slider).changed() {
+            let tempo = self.controller.state().project.tempo;
+            if let Some(tempo) = turn_tempo(ui, tempo) {
                 self.controller.apply(Action::SetTempo(tempo));
             }
-            ui.add_space(12.0);
+            ui.add_space(24.0);
             let mut swing = self.controller.state().project.swing;
             let slider = egui::Slider::new(&mut swing, SWING_RANGE)
                 .text("Swing")
@@ -108,6 +106,41 @@ impl App {
              while a pattern plays.",
         );
     }
+}
+
+/// Draws the tempo between two buttons, and returns the new one if it was
+/// changed. With such a wide range, a slider would jump over most tempos.
+fn turn_tempo(ui: &mut Ui, mut tempo: f64) -> Option<f64> {
+    let old = tempo;
+    let label = ui.label(RichText::new("Tempo").color(TEXT_DIM));
+    if small_button(ui, "−", "1 BPM slower") {
+        tempo = (tempo - 1.0).ceil();
+    }
+    // Two points to a BPM when dragged, and one BPM for each press of an arrow
+    // key.
+    let dragged = ui.input(|input| input.pointer.any_down());
+    let number = DragValue::new(&mut tempo)
+        .range(TEMPO_RANGE)
+        .speed(if dragged { 0.5 } else { 1.0 })
+        .max_decimals(2)
+        .custom_formatter(|tempo, _| ((tempo * 100.0).round() / 100.0).to_string())
+        // Or 140 would play at 10 and 14 BPM on the way.
+        .update_while_editing(false)
+        .suffix(" BPM");
+    ui.add_sized([92.0, 24.0], number)
+        .labelled_by(label.id)
+        .on_hover_text("Drag to change it, with Shift for tenths, or click to type.");
+    if small_button(ui, "+", "1 BPM faster") {
+        tempo = (tempo + 1.0).floor();
+    }
+    (tempo != old).then_some(tempo)
+}
+
+fn small_button(ui: &mut Ui, sign: &str, meaning: &str) -> bool {
+    let (_, response) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, meaning));
+    draw_button(ui, &response, sign, Lit::Off);
+    response.on_hover_text(meaning).clicked()
 }
 
 /// A slider with its label and its number in front of it.

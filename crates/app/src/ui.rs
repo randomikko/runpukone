@@ -257,7 +257,8 @@ impl eframe::App for App {
             ui.memory_mut(|memory| memory.stop_text_input());
         }
         if !self.files.is_asking() {
-            self.exporter.show_choices(ui.ctx(), frame);
+            self.exporter
+                .show_choices(&self.controller, ui.ctx(), frame);
         }
         self.files
             .show_message(&mut self.controller, ui.ctx(), frame);

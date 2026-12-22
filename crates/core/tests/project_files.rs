@@ -120,6 +120,22 @@ fn the_file_is_json_with_a_version_number() {
 }
 
 #[test]
+fn the_slowest_and_the_fastest_tempo_survive_saving_and_opening() {
+    for (tempo, second_step) in [(10.0, 72_000), (400.0, 1800)] {
+        let (_folder, path) = new_file();
+        let mut rig = Rig::new(48_000.0);
+        rig.steps(&[0, 1]).act(SetTempo(tempo));
+        rig.controller.save(&path).unwrap();
+
+        let mut reopened = Rig::new(48_000.0);
+        reopened.controller.open(&path).unwrap();
+        assert_eq!(reopened.controller.state().project.tempo, tempo);
+        reopened.act(Play).render(second_step + 1);
+        assert_eq!(reopened.hit_frames(), [0, second_step as u64]);
+    }
+}
+
+#[test]
 fn a_file_from_before_there_were_16_patterns_opens_with_the_rest_empty() {
     let (_folder, path) = new_file();
     let mut original = Rig::new(48_000.0);
@@ -167,7 +183,8 @@ fn altered(change: impl FnOnce(&mut Value)) -> Vec<u8> {
 #[test]
 fn a_file_with_a_value_out_of_range_is_refused() {
     for (place, value) in [
-        ("/tempo", json!(39.9)),
+        ("/tempo", json!(9.9)),
+        ("/tempo", json!(400.1)),
         ("/tempo", json!(1e300)),
         ("/swing", json!(76)),
         ("/effects/drive", json!(-0.1)),

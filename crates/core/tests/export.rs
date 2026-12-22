@@ -675,6 +675,55 @@ fn an_export_that_fails_says_why_and_leaves_nothing() {
     assert_eq!(names(&empty), [""; 0]);
 }
 
+/// WAV files give their sizes in 32 bits. At 48 kHz that is 715 827 876 frames
+/// of 24-bit stereo, or 536 870 905 of 32-bit float. The longest tail takes
+/// 2 880 000 of them. A bar takes 1 152 000 at 10 BPM and 576 000 at 20.
+#[test]
+fn an_export_too_long_for_a_wav_file_is_refused_before_anything_is_written() {
+    let settings = |bars, files, format| ExportSettings {
+        bars,
+        files,
+        format,
+        ..MIX
+    };
+    for (tempo, format, fits, too_long) in [
+        (10.0, SampleFormat::Int24, 618, Some(619)),
+        (10.0, SampleFormat::Float32, 463, Some(464)),
+        (20.0, SampleFormat::Float32, 927, Some(928)),
+        (20.0, SampleFormat::Int24, 999, None),
+        (400.0, SampleFormat::Float32, 999, None),
+    ] {
+        let beat = project(|rig| {
+            rig.steps(&[0]).act(SetTempo(tempo));
+        });
+        for files in [WhichFiles::Mix, WhichFiles::Tracks] {
+            let good = settings(fits, files, format);
+            assert!(good.check_length(tempo).is_ok(), "{fits} at {tempo} BPM");
+            let Some(bars) = too_long else { continue };
+
+            let long = settings(bars, files, format);
+            assert!(long.check_length(tempo).is_err(), "{bars} at {tempo} BPM");
+            // The folder doesn't exist, so trying to write gives another error.
+            let gone = Path::new("/gone");
+            let message = export(&beat, long, gone).unwrap_err().to_string();
+            assert!(
+                message.contains(&format!("at most {fits} bars")),
+                "{message}"
+            );
+            let message = export(&beat, good, gone).unwrap_err().to_string();
+            assert_eq!(message, "The folder is no longer there.");
+        }
+    }
+}
+
+#[test]
+fn the_length_of_an_export_follows_from_its_bars_and_the_tempo() {
+    for (bars, tempo, seconds) in [(1, 120.0, 2), (4, 10.0, 96), (999, 400.0, 599)] {
+        let settings = ExportSettings { bars, ..MIX };
+        assert_eq!(settings.length(tempo).as_secs(), seconds);
+    }
+}
+
 #[test]
 fn progress_goes_from_0_to_100_and_every_change_is_told() {
     let folder = tempfile::tempdir().unwrap();

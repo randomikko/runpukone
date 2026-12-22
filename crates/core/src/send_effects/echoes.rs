@@ -6,7 +6,7 @@ use crate::effects::{Delay, NoteLength};
 use crate::glide::Glide;
 
 /// How long it takes to move to another delay time. Shorter than the shortest
-/// one, which is a sixteenth at 240 BPM: 62.5 ms.
+/// one, which is a sixteenth at 400 BPM: 37.5 ms.
 const FADE_SECONDS: f64 = 0.03;
 /// Echoes lose what is below this, or kicks would turn them to mud.
 const LOW_CUT_HZ: f64 = 120.0;
@@ -14,7 +14,8 @@ const LOW_CUT_HZ: f64 = 120.0;
 pub(super) struct Echoes {
     sample_rate: f64,
     /// All that has gone in lately, echoes included, as left and right. The
-    /// oldest is at `at`, and is replaced next.
+    /// oldest is at `at`, and is replaced next. It holds a half note at the
+    /// slowest tempo, which is 12 seconds: 9 MB at 48 kHz.
     line: Box<[[f64; 2]]>,
     at: usize,
     /// The delay to have, in frames. `tap` moves to it when it can.

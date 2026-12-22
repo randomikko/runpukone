@@ -42,6 +42,32 @@ fn hits_are_spaced_evenly_within_the_step_on_the_exact_sample() {
     }
 }
 
+/// Tempo, swing, and where every hit of two 4-hit steps must start.
+#[test]
+fn hits_are_as_exact_at_the_slowest_and_the_fastest_tempo() {
+    for (tempo, swing, expected) in [
+        (
+            10.0,
+            75.0,
+            [
+                0, 27_000, 54_000, 81_000, 108_000, 117_000, 126_000, 135_000,
+            ],
+        ),
+        (400.0, 50.0, [0, 450, 900, 1350, 1800, 2250, 2700, 3150]),
+        (400.0, 75.0, [0, 675, 1350, 2025, 2700, 2925, 3150, 3375]),
+    ] {
+        // The largest block holds all of the fast hits.
+        for block in [64, 4096] {
+            let mut rig = Rig::with_block(48_000.0, block);
+            rig.steps(&[0, 1]).act(ratchet(0, 4)).act(ratchet(1, 4));
+            rig.act(SetTempo(tempo)).act(SetSwing(swing)).act(Play);
+            rig.render(144_000);
+            let name = format!("{tempo} BPM, {swing}%, blocks of {block}");
+            assert_eq!(rig.hit_frames()[..8], expected, "{name}");
+        }
+    }
+}
+
 /// A 4-hit ratchet on every step of the kick track, in blocks of 500 frames.
 fn rolling() -> Rig {
     let mut rig = Rig::with_block(48_000.0, 500);
@@ -166,6 +192,7 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_hit() {
     }
     rig.act(Play);
     let (mut rate, mut bpm, mut swing) = (RATES[0], 120.0, 50.0);
+    let mut step_frames = rate * 15.0 / bpm;
     // Steps since the start as a metronome without swing would count them.
     let mut elapsed = 0.0;
     let mut pair_swing = swing;
@@ -179,7 +206,7 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_hit() {
     for _ in 0..20_000 {
         match roll(6) {
             0 => {
-                bpm = 40.0 + f64::from(roll(2001)) / 10.0;
+                bpm = 10.0 + f64::from(roll(3901)) / 10.0;
                 rig.act(SetTempo(bpm));
             }
             1 => {
@@ -192,7 +219,7 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_hit() {
             }
             _ => {}
         }
-        let step_frames = rate * 15.0 / bpm;
+        let before = std::mem::replace(&mut step_frames, rate * 15.0 / bpm);
         let (start, frames) = (rig.left.len(), 1 + roll(900) as usize);
         rig.render(frames);
         for hit in rig.hits.drain(..) {
@@ -209,8 +236,8 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_hit() {
             let hits = 1 + step % 4;
             let expected = begins + lasts * nth as f64 / hits as f64;
             let played = elapsed + (hit.frame - start as u64) as f64 / step_frames;
-            // Rounding to a sample, possibly at the rate before a change.
-            let off = (played - expected).abs() * step_frames;
+            // Rounding to a sample, possibly at the pace before a change.
+            let off = (played - expected).abs() * step_frames.min(before);
             assert!(off < 1.5, "hit {nth} of step {step} is off by {off}");
             nth += 1;
             if nth == hits {
@@ -225,18 +252,21 @@ fn no_mix_of_changes_loses_doubles_or_misplaces_a_hit() {
 
 #[test]
 fn the_audio_buffer_size_does_not_matter() {
-    let play = |block| {
+    let play = |tempo, block| {
         let mut rig = Rig::with_block(44_100.0, block);
         for step in 0..16 {
             rig.steps(&[step]).act(ratchet(step, 1 + step as u8 % 4));
         }
-        rig.act(SetSwing(63.0)).act(SetTempo(137.0));
+        rig.act(SetSwing(63.0)).act(SetTempo(tempo));
         rig.act(Play).render(100_000);
         (rig.hits, rig.left)
     };
-    let expected = play(256);
-    for block in [1, 77, 4096] {
-        assert!(play(block) == expected, "blocks of {block}");
+    for tempo in [137.0, 400.0] {
+        let expected = play(tempo, 256);
+        for block in [1, 77, 4096] {
+            let same = play(tempo, block) == expected;
+            assert!(same, "{tempo} BPM in blocks of {block}");
+        }
     }
 }
 
@@ -316,16 +346,55 @@ fn a_track_shortened_past_the_step_silences_the_hits_that_are_left() {
 
 #[test]
 fn the_fastest_ratchet_does_not_click() {
-    // Hits come every 375 samples, before the earlier ones have faded.
-    let mut rig = rolling();
-    rig.act(SetTempo(240.0)).act(SetSwing(75.0)).act(Play);
-    rig.render(24_000);
+    // Hits come every 225 samples, before the earlier ones have faded.
     let jump = |audio: &[f64]| {
         let jumps = audio.windows(2).map(|w| (w[1] - w[0]).abs());
         jumps.fold(0.0, f64::max)
     };
-    let mut single = Rig::new(48_000.0);
-    single.act(PlayVoice { track: KICK }).render(24_000);
-    let (rolling, single) = (jump(&rig.left), jump(&single.left));
-    assert!(rolling < 1.5 * single, "jumps by {rolling}, not {single}");
+    // The others are mostly noise, in which a click can't be told apart.
+    for track in [KICK, TOM, RIMSHOT, COWBELL] {
+        let mut rig = Rig::with_block(48_000.0, 500);
+        for step in 0..16 {
+            rig.track_steps(track, &[step]).act(SetRatchet {
+                track,
+                step,
+                ratchet: 4,
+            });
+        }
+        rig.act(SetTempo(400.0)).act(SetSwing(75.0)).act(Play);
+        rig.render(24_000);
+        let mut single = Rig::new(48_000.0);
+        single.act(PlayVoice { track }).render(24_000);
+        let (rolling, single) = (jump(&rig.left), jump(&single.left));
+        assert!(
+            rolling < 1.5 * single,
+            "track {track} jumps by {rolling}, not {single}"
+        );
+    }
+}
+
+#[test]
+fn a_loud_hit_fades_away_whole_under_a_fast_ratchet() {
+    // A loud step, and then four hits too quiet to hide it if it were cut off.
+    let mut rig = Rig::new(48_000.0);
+    rig.steps(&[0, 1]).act(ratchet(1, 4));
+    for (step, velocity) in [(0, 127), (1, 1)] {
+        rig.act(SetVelocity {
+            track: KICK,
+            step,
+            velocity,
+        });
+    }
+    rig.act(SetTempo(400.0)).act(SetSwing(75.0)).act(Play);
+    rig.render(3600);
+    let jumps = rig.left.windows(2).map(|w| (w[1] - w[0]).abs());
+    let jumps: Vec<_> = jumps.collect();
+    let biggest = |jumps: &[f64]| jumps.iter().copied().fold(0.0, f64::max);
+    // The last two hits come on 3150 and 3375. By the last one, the loud hit
+    // has 4 ms left to fade.
+    let [last_but_one, last] = [3150, 3375].map(|hit| biggest(&jumps[hit - 1..hit + 1]));
+    assert!(
+        last < 1.5 * last_but_one,
+        "jumps by {last}, not {last_but_one}"
+    );
 }

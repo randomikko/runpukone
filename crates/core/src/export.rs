@@ -15,12 +15,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use crate::project::Project;
 use crate::random;
 use crate::renderer::Renderer;
 use crate::wav::{INT24_LOUDEST, SampleFormat, WavWriter};
-use crate::{EXPORT_BARS_RANGE, PATTERNS, TRACK_NAMES, TRACKS};
+use crate::{EXPORT_BARS_RANGE, PATTERNS, STEPS, TRACK_NAMES, TRACKS};
 
 const SAMPLE_RATE: u32 = 48_000;
 /// Echoes can go on for minutes. A tail that is still sounding after this many
@@ -54,6 +55,33 @@ impl Default for ExportSettings {
     }
 }
 
+impl ExportSettings {
+    /// How long the bars last at this tempo, without the tail.
+    pub fn length(&self, tempo: f64) -> Duration {
+        Duration::from_secs_f64(f64::from(self.bars) * bar_seconds(tempo))
+    }
+
+    /// Whether the export fits in a WAV file at this tempo, however long its
+    /// tail turns out to be.
+    pub fn check_length(&self, tempo: f64) -> Result<(), ExportError> {
+        let longest = f64::from(self.format.most_frames()) / f64::from(SAMPLE_RATE);
+        let most_bars = ((longest - LONGEST_TAIL as f64) / bar_seconds(tempo)) as u32;
+        if self.bars <= most_bars {
+            return Ok(());
+        }
+        Err(ExportError::TooLong {
+            tempo,
+            format: self.format,
+            most_bars,
+        })
+    }
+}
+
+/// A step is a quarter of a beat.
+fn bar_seconds(tempo: f64) -> f64 {
+    STEPS as f64 / 4.0 * 60.0 / tempo
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WhichFiles {
     /// One file with everything, as it is heard.
@@ -81,6 +109,12 @@ pub struct Exported {
 pub enum ExportError {
     /// The pattern has nothing to play.
     Silent,
+    /// The bars wouldn't fit in a WAV file.
+    TooLong {
+        tempo: f64,
+        format: SampleFormat,
+        most_bars: u32,
+    },
     Cancelled,
     Unwritable(io::Error),
     /// A bug in Runpukone.
@@ -95,6 +129,21 @@ impl fmt::Display for ExportError {
                 "The pattern has nothing to play. Its steps are off, or their tracks are \
                  silenced by mute or solo."
             ),
+            Self::TooLong {
+                tempo,
+                format,
+                most_bars,
+            } => {
+                let format = match format {
+                    SampleFormat::Int24 => "24-bit",
+                    SampleFormat::Float32 => "32-bit float",
+                };
+                write!(
+                    f,
+                    "Too long for a WAV file, which can't be larger than 4 GB. At {tempo} BPM, \
+                     at most {most_bars} bars fit in {format}."
+                )
+            }
             Self::Cancelled => write!(f, "The export was cancelled."),
             Self::Unwritable(error) => match error.kind() {
                 io::ErrorKind::StorageFull => write!(f, "The disk is full."),
@@ -217,6 +266,7 @@ impl<F: Fn()> Job<F> {
         if playing.is_empty() {
             return Err(ExportError::Silent);
         }
+        self.settings.check_length(self.project.tempo)?;
         let title = format!("{} pattern {}", self.name, self.settings.pattern + 1);
         // Removed with all that is in it, unless it is moved away.
         let unfinished = tempfile::Builder::new()

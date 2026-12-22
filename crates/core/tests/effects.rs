@@ -83,9 +83,13 @@ fn the_echo_comes_a_note_length_after_the_hit_at_any_tempo_and_sample_rate() {
         (48_000.0, 120.0, DottedQuarter, 36_000),
         (48_000.0, 120.0, Half, 48_000),
         // The shortest and the longest there are.
-        (48_000.0, 240.0, Sixteenth, 3000),
-        (48_000.0, 40.0, Half, 144_000),
-        (192_000.0, 40.0, Half, 576_000),
+        (48_000.0, 400.0, Sixteenth, 1800),
+        (48_000.0, 10.0, Half, 576_000),
+        (48_000.0, 400.0, EighthTriplet, 2400),
+        (48_000.0, 400.0, DottedEighth, 5400),
+        (48_000.0, 10.0, Sixteenth, 72_000),
+        (48_000.0, 10.0, DottedQuarter, 432_000),
+        (192_000.0, 10.0, Half, 2_304_000),
         (44_100.0, 90.0, Eighth, 14_700),
         (96_000.0, 100.0, Quarter, 57_600),
     ] {
@@ -266,7 +270,7 @@ fn tone_makes_the_reverb_and_the_echoes_brighter() {
 
 /// A tempo between the ends of the range.
 fn some_tempo(i: usize) -> Action {
-    SetTempo(40.0 + (i * 73 % 201) as f64)
+    SetTempo(10.0 + (i * 73 % 391) as f64)
 }
 
 /// The effects turned up as far as they go.
@@ -344,8 +348,8 @@ fn a_muted_track_sends_nothing_new_while_what_it_has_sent_rings_on() {
 #[test]
 fn every_tail_ends_in_true_silence_even_with_everything_turned_up() {
     for (sample_rate, tempo, time, seconds) in [
-        (8000, 240.0, NoteLength::Sixteenth, 40),
-        (48_000, 240.0, NoteLength::Sixteenth, 40),
+        (8000, 400.0, NoteLength::Sixteenth, 40),
+        (48_000, 400.0, NoteLength::Sixteenth, 40),
         // Each echo takes 3 seconds, and there are over a hundred.
         (8000, 40.0, NoteLength::Half, 460),
     ] {
@@ -470,8 +474,8 @@ fn changing_the_tempo_or_any_setting_while_the_effects_ring_does_not_click() {
     for (set_up, change) in [
         (&echoing[..], SetTempo(121.0)),
         (&echoing, SetTempo(119.0)),
-        (&echoing, SetTempo(240.0)),
-        (&echoing, SetTempo(40.0)),
+        (&echoing, SetTempo(400.0)),
+        (&echoing, SetTempo(10.0)),
         (&echoing, delay(NoteLength::Half, 60.0, 50.0)),
         (&echoing, delay(NoteLength::Sixteenth, 60.0, 50.0)),
         (&echoing, delay(time, 0.0, 50.0)),
@@ -522,7 +526,7 @@ fn a_change_of_tempo_does_not_bend_the_pitch_of_the_echoes() {
         }),
         to_delay(KICK, 100.0),
     ];
-    for tempo in [40.0, 60.0, 100.0, 118.0, 122.0, 150.0, 240.0] {
+    for tempo in [10.0, 60.0, 100.0, 118.0, 122.0, 150.0, 400.0] {
         // 200 ms into the echo, where the kick has settled at about 50 Hz.
         let moment = 24_000 + 9600;
         let echo = kick_with_change(&set_up, Some(SetTempo(tempo)), moment);
