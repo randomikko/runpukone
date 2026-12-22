@@ -8,4 +8,11 @@ publish.workspace = true
 runpukone-core = { path = "../core" }
 cpal = "0.18"
 eframe = "0.38"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "NSApplication",
+    "NSResponder",
+    "NSWindow",
+] }
+rfd = { version = "0.17", default-features = false }
 rtrb = "0.4"

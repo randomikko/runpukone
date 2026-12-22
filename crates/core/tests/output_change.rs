@@ -145,6 +145,24 @@ fn velocity_track_length_and_swing_survive_a_move() {
 }
 
 #[test]
+fn a_project_loaded_all_at_once_survives_a_move() {
+    let mut moved = Rig::new(48_000.0);
+    moved.controller.load_demo();
+    moved.render(1000);
+    let before = moved.controller.state().clone();
+    moved.renderer.set_sample_rate(44_100.0);
+    moved.act(Play).render(100_000);
+
+    let mut native = Rig::new(44_100.0);
+    native.controller.load_demo();
+    native.act(Play).render(100_000);
+
+    assert_eq!(moved.controller.state().project, before.project);
+    assert!(moved.left[1000..] == native.left[..]);
+    assert!(moved.right[1000..] == native.right[..]);
+}
+
+#[test]
 fn undone_and_redone_edits_survive_a_move() {
     let mut rig = Rig::with_block(48_000.0, 1000);
     rig.steps(&[0, 1])

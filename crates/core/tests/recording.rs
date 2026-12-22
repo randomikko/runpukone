@@ -5,7 +5,7 @@
 mod common;
 use common::*;
 use runpukone_core::Action::*;
-use runpukone_core::Project;
+use runpukone_core::{Controller, Project};
 
 /// A pattern that has been playing and recording for `frames`.
 fn recording(frames: usize) -> Rig {
@@ -478,4 +478,51 @@ fn a_drag_across_the_start_or_end_of_a_take_is_split_there_and_nowhere_else() {
         .act(SetTempo(127.0));
     let tempos: Vec<_> = undo_all(&mut rig).iter().map(|p| p.tempo).collect();
     assert_eq!(tempos, [127.0, 126.0, 124.0, 122.0, 120.0]);
+}
+
+#[test]
+fn opening_or_creating_a_project_ends_the_take() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("beat");
+    recording(0).controller.save(&file).unwrap();
+    type Replace<'a> = &'a dyn Fn(&mut Controller);
+    let ways: [Replace; 3] = [
+        &|controller| controller.new_project(),
+        &|controller| controller.load_demo(),
+        &|controller| controller.open(&file).unwrap(),
+    ];
+    for replace in ways {
+        let mut rig = recording(100);
+        tap(&mut rig, KICK);
+        replace(&mut rig.controller);
+        let opened = project(&rig);
+        // The beat plays on, but hits are no longer recorded.
+        assert!(rig.controller.state().playing);
+        assert!(!rig.controller.state().recording);
+        tap(&mut rig, SNARE);
+        assert_eq!(undo_all(&mut rig), std::slice::from_ref(&opened));
+        assert!(!rig.controller.has_unsaved_changes());
+
+        // Edits are undone one by one again, and so is a new take.
+        rig.act(SetTempo(90.0)).act(SetTempo(91.0));
+        let before = project(&rig);
+        rig.act(ToggleRecording);
+        tap(&mut rig, COWBELL);
+        tap(&mut rig, COWBELL);
+        let undone = undo_all(&mut rig);
+        assert_eq!(undone.len(), 4);
+        assert_eq!((&undone[1], &undone[3]), (&before, &opened));
+    }
+}
+
+#[test]
+fn a_project_that_cannot_be_opened_leaves_the_take_going() {
+    let mut rig = recording(100);
+    tap(&mut rig, KICK);
+    let missing = std::path::Path::new("/no/such/beat");
+    assert!(rig.controller.open(missing).is_err());
+    tap(&mut rig, KICK);
+    let after = project(&rig);
+    assert!(rig.controller.state().recording);
+    assert_eq!(undo_all(&mut rig), [after, Project::default()]);
 }

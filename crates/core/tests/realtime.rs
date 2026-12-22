@@ -85,6 +85,12 @@ fn rendering_neither_allocates_nor_frees_memory() {
                 track: i % 8,
                 length: 1 + i % 16,
             });
+        // Now and then, everything at once.
+        match i % 100 {
+            0 => rig.controller.new_project(),
+            10 => rig.controller.load_demo(),
+            _ => {}
+        }
         rig.act(Undo).act(Undo).act(Redo);
         // Now and then a long way back and forth, which fills the queue.
         if i % 100 == 99 {

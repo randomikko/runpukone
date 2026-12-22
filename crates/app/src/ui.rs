@@ -9,17 +9,19 @@ use runpukone_core::{
 };
 
 use crate::audio::AudioOutput;
+use crate::files::{Files, Request};
+use crate::quit;
 
 pub const WINDOW_SIZE: Vec2 = vec2(960.0, 618.0);
 
-const PANEL: Color32 = Color32::from_rgb(0x17, 0x18, 0x1b);
+pub const PANEL: Color32 = Color32::from_rgb(0x17, 0x18, 0x1b);
 const STEP_OFF: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x32);
 /// Beats 2 and 4 are a little lighter, so the bar can be read at a glance.
 const STEP_OFF_ALTERNATE: Color32 = Color32::from_rgb(0x38, 0x3b, 0x41);
-const PLAYHEAD: Color32 = Color32::from_rgb(0xf2, 0xf0, 0xea);
+pub const PLAYHEAD: Color32 = Color32::from_rgb(0xf2, 0xf0, 0xea);
 const TEXT: Color32 = Color32::from_rgb(0xc9, 0xc8, 0xc3);
 const TEXT_DIM: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x88);
-const ACCENT: Color32 = Color32::from_rgb(0xff, 0x6a, 0x2b);
+pub const ACCENT: Color32 = Color32::from_rgb(0xff, 0x6a, 0x2b);
 /// The part of a step above its velocity.
 const ACCENT_DIM: Color32 = Color32::from_rgb(0x70, 0x3a, 0x22);
 
@@ -53,6 +55,8 @@ const SELECT_KEYS: [Key; TRACKS] = [
 pub struct App {
     controller: Controller,
     output: AudioOutput,
+    files: Files,
+    title: String,
     /// The track whose knobs are shown.
     selected: usize,
     pressed: Option<PressedStep>,
@@ -85,10 +89,14 @@ impl App {
             style.visuals.selection.bg_fill = ACCENT;
         });
         let repaint = ctx.clone();
-        let (output, controller) = AudioOutput::start(move || repaint.request_repaint());
+        let (output, mut controller) = AudioOutput::start(move || repaint.request_repaint());
+        controller.load_demo();
+        quit::watch(ctx);
         Self {
             controller,
             output,
+            files: Files::new(),
+            title: String::new(),
             selected: 0,
             pressed: None,
             typing: None,
@@ -148,6 +156,38 @@ impl App {
     fn follow_playback(&mut self) {
         self.controller.update(self.output.heard_frame());
         self.controller.take_hits();
+    }
+
+    /// Tells the Mac about unsaved changes and shows them in the window's title.
+    fn show_unsaved_changes(&mut self, ctx: &egui::Context) {
+        quit::set_unsaved_changes(self.controller.has_unsaved_changes());
+        let title = self.files.window_title(&self.controller);
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+
+    /// Plays voices and selects tracks.
+    fn take_keys(&mut self, ui: &Ui) {
+        if space_pressed(ui) {
+            self.toggle_play();
+        }
+        for (key, shift) in keys_pressed(ui) {
+            if let Some(track) = VOICES.iter().position(|(_, voice_key)| *voice_key == key) {
+                self.controller.apply(if shift {
+                    Action::PlayAccent { track }
+                } else {
+                    Action::PlayVoice { track }
+                });
+            }
+            // Digits may also be on their way to a number being typed.
+            if let Some(track) = SELECT_KEYS.iter().position(|select_key| *select_key == key)
+                && !ui.ctx().text_edit_focused()
+            {
+                self.selected = track;
+            }
+        }
     }
 
     fn toggle_play(&mut self) {
@@ -410,29 +450,33 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    /// Runs before every [`Self::ui`], and also while the window can't be seen.
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.files.follow_dialog(&mut self.controller, ctx, frame);
+        self.files.handle_closing(&mut self.controller, ctx, frame);
+        if quit::was_refused() {
+            self.files
+                .request(Request::Quit, &mut self.controller, ctx, frame);
+        }
+        self.show_unsaved_changes(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.follow_playback();
         self.begin_edit(ui);
-        // Taken out before the widgets are drawn, but applied after they have
-        // handled what came before.
-        let undo_keys = undo_keys_pressed(ui);
-        if space_pressed(ui) {
-            self.toggle_play();
+        // Undo and requests are taken out before the widgets are drawn, but
+        // applied after they have handled what came before.
+        let mut undo_keys = undo_keys_pressed(ui);
+        let mut request = None;
+        if self.files.is_asking() {
+            undo_keys.clear();
+        } else {
+            self.take_keys(ui);
+            request = request_made(ui);
         }
-        for (key, shift) in keys_pressed(ui) {
-            if let Some(track) = VOICES.iter().position(|(_, voice_key)| *voice_key == key) {
-                self.controller.apply(if shift {
-                    Action::PlayAccent { track }
-                } else {
-                    Action::PlayVoice { track }
-                });
-            }
-            // Digits may also be on their way to a number being typed.
-            if let Some(track) = SELECT_KEYS.iter().position(|select_key| *select_key == key)
-                && !ui.ctx().text_edit_focused()
-            {
-                self.selected = track;
-            }
+        if request.is_some() {
+            // A number being typed belongs to the project as it is now.
+            ui.memory_mut(|memory| memory.stop_text_input());
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(PANEL).inner_margin(20.0))
@@ -454,16 +498,24 @@ impl eframe::App for App {
             let mut events = input.events.iter();
             events.any(|event| *event == egui::Event::WindowFocused(false))
         };
-        if !undo_keys.is_empty() || ui.input(lost_focus) {
-            // Or the next movement would bring the undone change back. And if
-            // the window loses focus, the release may never be reported.
+        if !undo_keys.is_empty() || request.is_some() || ui.input(lost_focus) {
+            // Or the next movement would bring the undone change back, or change
+            // a project that has just been opened. And if the window loses
+            // focus, the release may never be reported.
             self.let_go(ui);
             ui.ctx().request_repaint();
         }
         for action in undo_keys {
             self.controller.apply(action);
         }
+        if let Some(request) = request {
+            self.files
+                .request(request, &mut self.controller, ui.ctx(), frame);
+        }
+        self.files
+            .show_message(&mut self.controller, ui.ctx(), frame);
         self.end_edit(ui);
+        self.show_unsaved_changes(ui.ctx());
         if self.controller.state().playing {
             ui.ctx().request_repaint();
         }
@@ -657,6 +709,30 @@ fn space_pressed(ui: &Ui) -> bool {
             _ => true,
         });
         fresh
+    })
+}
+
+/// What a shortcut that has just been pressed asks for.
+fn request_made(ui: &Ui) -> Option<Request> {
+    ui.input(|input| {
+        input.events.iter().find_map(|event| match event {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } if modifiers.command && !modifiers.ctrl && !modifiers.alt => {
+                match (key, modifiers.shift) {
+                    (Key::N, false) => Some(Request::New),
+                    (Key::O, false) => Some(Request::Open),
+                    (Key::S, false) => Some(Request::Save),
+                    (Key::S, true) => Some(Request::SaveAs),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
     })
 }
 

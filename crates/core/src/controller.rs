@@ -1,12 +1,16 @@
 use std::collections::VecDeque;
+use std::io;
+use std::path::Path;
 
 use rtrb::{Consumer, Producer};
 
+use crate::demo;
 use crate::history::History;
 use crate::kit::Knob;
 use crate::messages::{Command, Hit, Report};
 use crate::pattern::Step;
 use crate::project::Project;
+use crate::project_file::OpenError;
 use crate::{
     ACCENT_VELOCITY, DEFAULT_VELOCITY, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
 };
@@ -116,6 +120,8 @@ pub struct Controller {
     heard: u64,
     run: u64,
     state: State,
+    /// The project as it was last saved, opened or started.
+    saved: Project,
     history: History,
 }
 
@@ -137,6 +143,7 @@ impl Controller {
                 project: Project::default(),
                 playheads: None,
             },
+            saved: Project::default(),
             history: History::new(Project::default()),
         }
     }
@@ -235,6 +242,36 @@ impl Controller {
     /// when it has just been opened or created.
     pub fn clear_history(&mut self) {
         self.history.clear(&self.state.project);
+    }
+
+    /// Starts an empty project, dropping any unsaved changes.
+    pub fn new_project(&mut self) {
+        self.replace_project(Project::default());
+    }
+
+    /// Starts from the demo beat, dropping any unsaved changes.
+    pub fn load_demo(&mut self) {
+        self.replace_project(demo::project());
+    }
+
+    /// Opens a project file, dropping any unsaved changes. If that fails,
+    /// nothing changes.
+    pub fn open(&mut self, path: &Path) -> Result<(), OpenError> {
+        self.replace_project(Project::read(path)?);
+        Ok(())
+    }
+
+    /// Saves the project as a file. If that fails, a file that was there
+    /// before is still there as it was.
+    pub fn save(&mut self, path: &Path) -> io::Result<()> {
+        self.state.project.write(path)?;
+        self.saved = self.state.project.clone();
+        Ok(())
+    }
+
+    /// Whether the project differs from the one last saved, opened or started.
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.state.project != self.saved
     }
 
     /// Takes in what the renderer has reported. `heard` is the frame now
@@ -372,6 +409,15 @@ impl Controller {
         let since = self.heard.abs_diff(latest.frame);
         let until = self.heard.abs_diff(next_frame);
         latest.number + u64::from(until < since)
+    }
+
+    /// Starts over with another project. All ways to do that come through here.
+    fn replace_project(&mut self, project: Project) {
+        self.state.recording = false;
+        self.history.set_taking(false, &self.state.project);
+        self.set_project(project);
+        self.clear_history();
+        self.saved = self.state.project.clone();
     }
 
     fn clear_playheads(&mut self) {

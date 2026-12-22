@@ -5,6 +5,7 @@
 //! audio callback and produces sound.
 
 mod controller;
+mod demo;
 mod glide;
 mod history;
 mod kit;
@@ -12,6 +13,7 @@ mod messages;
 mod mixer;
 mod pattern;
 mod project;
+mod project_file;
 mod renderer;
 mod sequencer;
 mod voices;
@@ -22,6 +24,7 @@ pub use messages::Hit;
 pub use mixer::Silencing;
 pub use pattern::{Pattern, Step, Track};
 pub use project::Project;
+pub use project_file::OpenError;
 pub use renderer::Renderer;
 
 pub const STEPS: usize = 16;

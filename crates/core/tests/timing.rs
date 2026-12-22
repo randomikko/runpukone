@@ -172,7 +172,7 @@ fn slowing_down_exactly_when_a_step_is_due_does_not_skip_it() {
     // At 240 BPM and 44.1 kHz step 3 is due at 5512.5, so it starts at 5513.
     let mut rig = Rig::with_block(44_100.0, 5513);
     rig.steps(&[2]).act(SetTempo(240.0)).act(Play).render(5513);
-    assert_eq!(rig.hit_frames(), []);
+    assert!(rig.hits.is_empty());
     rig.act(SetTempo(40.0)).render(10);
     assert_eq!(rig.hit_frames(), [5513]);
 }

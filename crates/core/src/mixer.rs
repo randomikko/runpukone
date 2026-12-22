@@ -1,11 +1,13 @@
 //! Gives each track its level and its place between left and right.
 
+use serde::{Deserialize, Serialize};
+
 use crate::TRACKS;
 use crate::glide::Glide;
 use crate::kit::{Kit, Knob};
 
 /// Which tracks are muted and which are soloed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Silencing {
     pub muted: [bool; TRACKS],
     pub soloed: [bool; TRACKS],
