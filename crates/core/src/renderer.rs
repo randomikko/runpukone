@@ -3,9 +3,10 @@ use rtrb::{Consumer, Producer};
 use crate::kit::Kit;
 use crate::messages::{Command, Hit, Report};
 use crate::mixer::{Mixer, Silencing};
+use crate::pattern::Step;
 use crate::sequencer::Sequencer;
 use crate::voices::Voices;
-use crate::{CLOSED_HAT, OPEN_HAT, TRACKS};
+use crate::{CLOSED_HAT, DEFAULT_VELOCITY, OPEN_HAT};
 
 /// The audio callback's half of the core. Nothing here may allocate, lock or
 /// touch files.
@@ -82,8 +83,12 @@ impl Renderer {
                 }
                 Command::Stop => self.sequencer.stop(),
                 Command::SetTempo(bpm) => self.sequencer.set_tempo(bpm, self.frame),
-                Command::SetStep { track, step, on } => self.sequencer.set_step(track, step, on),
-                Command::PlayVoice { track } => self.hit(track, None),
+                Command::SetSwing(percent) => self.sequencer.set_swing(percent),
+                Command::SetStep { track, step, to } => self.sequencer.set_step(track, step, to),
+                Command::SetTrackLength { track, length } => {
+                    self.sequencer.set_track_length(track, length)
+                }
+                Command::PlayVoice { track } => self.hit(track, None, DEFAULT_VELOCITY),
                 Command::SetKnob { track, knob, value } => {
                     self.kit.set(track, knob, value);
                     self.voices.set_knobs(track, self.kit.voice(track));
@@ -108,33 +113,35 @@ impl Renderer {
     }
 
     fn start_step(&mut self) {
-        let step = self.sequencer.advance();
+        let playheads = self.sequencer.advance();
         // A full queue only means that the interface has stopped looking, so
         // reports that don't fit can be dropped.
         let _ = self.reports.push(Report::StepStarted {
             run: self.run,
             frame: self.frame,
-            step,
+            playheads,
         });
-        let hat_is_closed =
-            self.sequencer.is_on(CLOSED_HAT, step) && self.silencing.is_audible(CLOSED_HAT);
-        for track in 0..TRACKS {
-            if self.sequencer.is_on(track, step) && !(track == OPEN_HAT && hat_is_closed) {
-                self.hit(track, Some(step));
+        let hat_is_closed = self.sequencer.step(CLOSED_HAT, playheads[CLOSED_HAT]).on
+            && self.silencing.is_audible(CLOSED_HAT);
+        for (track, step) in playheads.into_iter().enumerate() {
+            let Step { on, velocity } = self.sequencer.step(track, step);
+            if on && !(track == OPEN_HAT && hat_is_closed) {
+                self.hit(track, Some(step), velocity);
             }
         }
     }
 
-    fn hit(&mut self, track: usize, step: Option<usize>) {
+    fn hit(&mut self, track: usize, step: Option<usize>, velocity: u8) {
         // A closed hi-hat that nobody hears shouldn't be noticed in the open one.
         if track == CLOSED_HAT && self.silencing.is_audible(CLOSED_HAT) {
             self.voices.cut_off(OPEN_HAT);
         }
-        self.voices.strike(track);
+        self.voices.strike(track, velocity);
         let _ = self.reports.push(Report::Hit(Hit {
             frame: self.frame,
             track,
             step,
+            velocity,
         }));
     }
 }

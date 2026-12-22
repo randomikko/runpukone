@@ -9,9 +9,9 @@ mod rimshot;
 mod snare;
 mod tom;
 
-use crate::TRACKS;
 use crate::glide::Glide;
 use crate::kit::{KNOBS, Kit, VoiceSettings};
+use crate::{DEFAULT_VELOCITY, TRACKS};
 use clap::Clap;
 use cowbell::Cowbell;
 use dsp::{Decay, Noise};
@@ -49,8 +49,8 @@ impl Voices {
         ])
     }
 
-    pub fn strike(&mut self, track: usize) {
-        self.0[track].strike();
+    pub fn strike(&mut self, track: usize, velocity: u8) {
+        self.0[track].strike(gain(velocity));
     }
 
     pub fn cut_off(&mut self, track: usize) {
@@ -74,8 +74,14 @@ impl Voices {
     }
 }
 
+/// How much louder or quieter a velocity is than the default one. Loudness
+/// follows the square of velocity, which makes 127 an accent of about 4 dB.
+fn gain(velocity: u8) -> f64 {
+    (f64::from(velocity) / f64::from(DEFAULT_VELOCITY)).powi(2)
+}
+
 trait Voice: Send {
-    fn strike(&mut self);
+    fn strike(&mut self, gain: f64);
     /// Ends the sound quickly, but not so abruptly that it clicks.
     fn cut_off(&mut self);
     fn is_ringing(&self) -> bool;
@@ -88,7 +94,8 @@ struct Struck<S> {
     level: f64,
     knobs: Glide<KNOBS>,
     noise: Noise,
-    current: Option<S>,
+    /// The latest strike and its gain.
+    current: Option<(S, f64)>,
     /// Whether `current` has yet to give its first sample.
     unheard: bool,
     /// Strikes that were cut off, newest first, fading out so they don't
@@ -114,27 +121,28 @@ impl<S: Sound> Struck<S> {
     fn pass_on_knobs(&mut self) {
         let knobs = VoiceSettings(self.knobs.now());
         let fading = self.fading.iter_mut().flatten().map(|(sound, _)| sound);
-        for sound in self.current.iter_mut().chain(fading) {
+        let current = self.current.iter_mut().map(|(sound, _)| sound);
+        for sound in current.chain(fading) {
             sound.set_knobs(&knobs, self.sample_rate);
         }
     }
 }
 
 impl<S: Sound> Voice for Struck<S> {
-    fn strike(&mut self) {
+    fn strike(&mut self, gain: f64) {
         self.cut_off();
         let mut sound = S::new(self.sample_rate, self.noise.split());
         sound.set_knobs(&VoiceSettings(self.knobs.now()), self.sample_rate);
-        self.current = Some(sound);
+        self.current = Some((sound, gain));
         self.unheard = true;
     }
 
     fn cut_off(&mut self) {
-        if let Some(old) = self.current.take()
+        if let Some((old, gain)) = self.current.take()
             && !self.unheard
         {
             self.fading.rotate_right(1);
-            self.fading[0] = Some((old, Decay::new(1.0, 0.0015, self.sample_rate)));
+            self.fading[0] = Some((old, Decay::new(gain, 0.0015, self.sample_rate)));
         }
     }
 
@@ -157,8 +165,8 @@ impl<S: Sound> Voice for Struck<S> {
         }
         self.unheard = false;
         let mut sum = 0.0;
-        if let Some(sound) = &mut self.current {
-            sum += sound.next_sample();
+        if let Some((sound, gain)) = &mut self.current {
+            sum += sound.next_sample() * *gain;
             if sound.is_over() {
                 self.current = None;
             }

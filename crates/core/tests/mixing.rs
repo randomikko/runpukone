@@ -155,3 +155,47 @@ fn a_silenced_closed_hi_hat_leaves_the_open_one_alone() {
     assert!(render(&[1, 4], Some(mute)) == open_alone);
     assert!(render(&[1, 4], Some(solo)) == open_alone);
 }
+
+#[test]
+fn velocity_and_level_work_together() {
+    // One second of a step at a velocity, with the kick's level knob turned.
+    let render = |velocity: u8, level: f64| {
+        let mut rig = Rig::new(48_000.0);
+        rig.steps(&[0])
+            .act(SetVelocity {
+                track: KICK,
+                step: 0,
+                velocity,
+            })
+            .act(set(KICK, Knob::Level, level))
+            .act(Play)
+            .render(48_000);
+        rig.left
+    };
+    let is_louder_by = |ratio: f64, a: &[f64], b: &[f64]| {
+        a.iter().zip(b).all(|(a, b)| (a - ratio * b).abs() < 1e-12)
+    };
+    let (hard, soft) = (render(127, 50.0), render(40, 50.0));
+    assert!(peak(&hard) > 2.0 * peak(&soft));
+    // The level knob scales hard and soft hits alike...
+    assert!(is_louder_by(2.0, &render(127, 100.0), &hard));
+    assert!(is_louder_by(2.0, &render(40, 100.0), &soft));
+    assert!(is_louder_by(0.5, &render(40, 25.0), &soft));
+    assert_eq!(peak(&render(127, 0.0)), 0.0);
+
+    // ...also when it is turned while a soft hit rings.
+    let mut turned = Rig::with_block(48_000.0, 480);
+    turned
+        .steps(&[0])
+        .act(SetVelocity {
+            track: KICK,
+            step: 0,
+            velocity: 40,
+        })
+        .act(Play)
+        .render(1920)
+        .act(set(KICK, Knob::Level, 100.0))
+        .render(4000);
+    assert!(is_louder_by(1.0, &turned.left[..1920], &soft[..1920]));
+    assert!(is_louder_by(2.0, &turned.left[2900..], &soft[2900..5920]));
+}
