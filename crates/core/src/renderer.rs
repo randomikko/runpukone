@@ -1,6 +1,8 @@
 use rtrb::{Consumer, Producer};
 
+use crate::kit::Kit;
 use crate::messages::{Command, Hit, Report};
+use crate::mixer::{Mixer, Silencing};
 use crate::sequencer::Sequencer;
 use crate::voices::Voices;
 use crate::{CLOSED_HAT, OPEN_HAT, TRACKS};
@@ -12,7 +14,10 @@ pub struct Renderer {
     commands: Consumer<Command>,
     reports: Producer<Report>,
     sequencer: Sequencer,
+    kit: Kit,
+    silencing: Silencing,
     voices: Voices,
+    mixer: Mixer,
     frame: u64,
     run: u64,
 }
@@ -28,7 +33,10 @@ impl Renderer {
             commands,
             reports,
             sequencer: Sequencer::new(sample_rate),
-            voices: Voices::new(sample_rate),
+            kit: Kit::default(),
+            silencing: Silencing::default(),
+            voices: Voices::new(sample_rate, &Kit::default()),
+            mixer: Mixer::new(sample_rate, &Kit::default(), &Silencing::default()),
             frame: 0,
             run: 0,
         }
@@ -43,7 +51,8 @@ impl Renderer {
         }
         self.sample_rate = sample_rate;
         self.sequencer.set_sample_rate(sample_rate, self.frame);
-        self.voices = Voices::new(sample_rate);
+        self.voices = Voices::new(sample_rate, &self.kit);
+        self.mixer = Mixer::new(sample_rate, &self.kit, &self.silencing);
     }
 
     /// Fills both channels with the next frames of audio.
@@ -57,9 +66,9 @@ impl Renderer {
             {
                 self.start_step();
             }
-            let sample = self.voices.next_sample();
-            *left = sample;
-            *right = sample;
+            let tracks = self.mixer.next_frame(self.voices.next_samples());
+            *left = tracks.iter().map(|track| track[0]).sum();
+            *right = tracks.iter().map(|track| track[1]).sum();
             self.frame += 1;
         }
     }
@@ -75,8 +84,27 @@ impl Renderer {
                 Command::SetTempo(bpm) => self.sequencer.set_tempo(bpm, self.frame),
                 Command::SetStep { track, step, on } => self.sequencer.set_step(track, step, on),
                 Command::PlayVoice { track } => self.hit(track, None),
+                Command::SetKnob { track, knob, value } => {
+                    self.kit.set(track, knob, value);
+                    self.voices.set_knobs(track, self.kit.voice(track));
+                    self.update_mixer();
+                }
+                Command::SetMute { track, on } => {
+                    self.silencing.muted[track] = on;
+                    self.update_mixer();
+                }
+                Command::SetSolo { track, on } => {
+                    self.silencing.soloed[track] = on;
+                    self.update_mixer();
+                }
             }
         }
+    }
+
+    fn update_mixer(&mut self) {
+        self.mixer.set(&self.kit, &self.silencing, |track| {
+            self.voices.is_ringing(track)
+        });
     }
 
     fn start_step(&mut self) {
@@ -88,7 +116,8 @@ impl Renderer {
             frame: self.frame,
             step,
         });
-        let hat_is_closed = self.sequencer.is_on(CLOSED_HAT, step);
+        let hat_is_closed =
+            self.sequencer.is_on(CLOSED_HAT, step) && self.silencing.is_audible(CLOSED_HAT);
         for track in 0..TRACKS {
             if self.sequencer.is_on(track, step) && !(track == OPEN_HAT && hat_is_closed) {
                 self.hit(track, Some(step));
@@ -97,6 +126,10 @@ impl Renderer {
     }
 
     fn hit(&mut self, track: usize, step: Option<usize>) {
+        // A closed hi-hat that nobody hears shouldn't be noticed in the open one.
+        if track == CLOSED_HAT && self.silencing.is_audible(CLOSED_HAT) {
+            self.voices.cut_off(OPEN_HAT);
+        }
         self.voices.strike(track);
         let _ = self.reports.push(Report::Hit(Hit {
             frame: self.frame,

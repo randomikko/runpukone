@@ -21,6 +21,11 @@ impl Decay {
         }
     }
 
+    /// Changes how fast it shrinks from here on.
+    pub fn set_seconds(&mut self, seconds: f64, sample_rate: f64) {
+        self.factor = (-1.0 / (seconds * sample_rate)).exp();
+    }
+
     pub fn next(&mut self) -> f64 {
         let value = self.value;
         self.value *= self.factor;
@@ -107,15 +112,21 @@ pub(crate) struct Filtered {
 
 impl Filter {
     pub fn new(hz: f64, resonance: f64, sample_rate: f64) -> Self {
-        // Cutoffs at or above half the sample rate have no meaning.
-        let g = (PI * (hz / sample_rate).min(0.45)).tan();
-        let damping = 1.0 / resonance;
-        Self {
-            g,
-            damping,
-            scale: 1.0 / (1.0 + g * (g + damping)),
+        let mut filter = Self {
+            g: 0.0,
+            damping: 1.0 / resonance,
+            scale: 1.0,
             state: [0.0; 2],
-        }
+        };
+        filter.set_cutoff(hz, sample_rate);
+        filter
+    }
+
+    /// Moves the cutoff without disturbing the sound passing through.
+    pub fn set_cutoff(&mut self, hz: f64, sample_rate: f64) {
+        // Cutoffs at or above half the sample rate have no meaning.
+        self.g = (PI * (hz / sample_rate).min(0.45)).tan();
+        self.scale = 1.0 / (1.0 + self.g * (self.g + self.damping));
     }
 
     pub fn next(&mut self, input: f64) -> Filtered {
@@ -143,6 +154,11 @@ impl Square {
             phase,
             step: hz / sample_rate,
         }
+    }
+
+    /// Changes pitch, carrying on from the same point in the wave.
+    pub fn set_hz(&mut self, hz: f64, sample_rate: f64) {
+        self.step = hz / sample_rate;
     }
 
     pub fn next(&mut self) -> f64 {

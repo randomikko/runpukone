@@ -3,6 +3,7 @@
 mod common;
 use common::Rig;
 use runpukone_core::Action::*;
+use runpukone_core::Knob;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -39,6 +40,16 @@ fn rendering_neither_allocates_nor_frees_memory() {
             step: i % 16,
         });
         rig.act(PlayVoice { track: i % 8 });
+        // Every knob of every voice, turned while the voice rings.
+        let (track, knobs) = (i % 8, Knob::of(i % 8));
+        let knob = knobs[i / 8 % knobs.len()];
+        let (low, high) = (*knob.range().start(), *knob.range().end());
+        let value = low + (high - low) * (i % 11) as f64 / 10.0;
+        rig.act(SetKnob { track, knob, value });
+        if i % 5 == 0 {
+            rig.act(ToggleMute { track: i / 5 % 8 });
+            rig.act(ToggleSolo { track: i / 7 % 8 });
+        }
         let before = COUNT.get();
         rig.renderer.render(&mut left, &mut right);
         count += COUNT.get() - before;

@@ -3,6 +3,7 @@
 mod common;
 use common::Rig;
 use runpukone_core::Action::*;
+use runpukone_core::Knob;
 
 #[test]
 fn the_beat_carries_on_in_tempo_from_the_middle_of_a_step() {
@@ -70,4 +71,41 @@ fn the_project_and_playback_state_survive_a_move() {
     rig.hits.clear();
     rig.act(Play).render(18_001);
     assert_eq!(rig.hit_frames(), [5000, 23_000]);
+}
+
+#[test]
+fn knobs_mutes_and_solos_survive_a_move() {
+    // Every knob is turned away from its default, on a kit that has been moved
+    // twice and on one that started at the final rate.
+    let set_up = |rig: &mut Rig| {
+        for track in 0..8 {
+            for &knob in Knob::of(track) {
+                let value = (knob.default() + *knob.range().end()) / 2.0;
+                rig.act(SetKnob { track, knob, value });
+            }
+            if track != 1 {
+                rig.act(ToggleSolo { track });
+            }
+        }
+        rig.act(ToggleMute { track: 2 });
+    };
+    for track in 0..8 {
+        let mut moved = Rig::new(48_000.0);
+        set_up(&mut moved);
+        moved.render(1000);
+        let before = moved.controller.state().clone();
+        moved.renderer.set_sample_rate(96_000.0);
+        moved.renderer.set_sample_rate(44_100.0);
+        moved.act(PlayVoice { track }).render(20_000);
+        assert_eq!(*moved.controller.state(), before);
+
+        let mut native = Rig::new(44_100.0);
+        set_up(&mut native);
+        native.act(PlayVoice { track }).render(20_000);
+
+        assert!(moved.left[1000..] == native.left[..], "track {track}");
+        assert!(moved.right[1000..] == native.right[..], "track {track}");
+        let silent = native.left.iter().all(|&s| s == 0.0);
+        assert_eq!(silent, track == 1 || track == 2, "track {track}");
+    }
 }

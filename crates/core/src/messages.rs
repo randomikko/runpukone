@@ -1,3 +1,5 @@
+use crate::kit::Knob;
+
 /// What the controller tells the renderer.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Command {
@@ -14,6 +16,19 @@ pub(crate) enum Command {
     },
     PlayVoice {
         track: usize,
+    },
+    SetKnob {
+        track: usize,
+        knob: Knob,
+        value: f64,
+    },
+    SetMute {
+        track: usize,
+        on: bool,
+    },
+    SetSolo {
+        track: usize,
+        on: bool,
     },
 }
 

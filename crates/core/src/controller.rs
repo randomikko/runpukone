@@ -2,7 +2,9 @@ use std::collections::VecDeque;
 
 use rtrb::{Consumer, Producer};
 
+use crate::kit::{Kit, Knob};
 use crate::messages::{Command, Hit, Report};
+use crate::mixer::Silencing;
 use crate::{DEFAULT_TEMPO, STEPS, TEMPO_RANGE, TRACKS};
 
 /// Everything a person can do to the drum machine.
@@ -21,6 +23,18 @@ pub enum Action {
     PlayVoice {
         track: usize,
     },
+    /// Turns a knob that the track's voice has, within [`Knob::range`].
+    SetKnob {
+        track: usize,
+        knob: Knob,
+        value: f64,
+    },
+    ToggleMute {
+        track: usize,
+    },
+    ToggleSolo {
+        track: usize,
+    },
 }
 
 /// What the interface draws.
@@ -29,6 +43,8 @@ pub struct State {
     pub playing: bool,
     pub tempo: f64,
     pub steps: [[bool; STEPS]; TRACKS],
+    pub kit: Kit,
+    pub silencing: Silencing,
     /// The step being heard right now.
     pub playhead: Option<usize>,
 }
@@ -59,6 +75,8 @@ impl Controller {
                 playing: false,
                 tempo: DEFAULT_TEMPO,
                 steps: [[false; STEPS]; TRACKS],
+                kit: Kit::default(),
+                silencing: Silencing::default(),
                 playhead: None,
             },
         }
@@ -96,6 +114,27 @@ impl Controller {
             Action::PlayVoice { track } => {
                 assert!(track < TRACKS, "no track {track}");
                 self.send(Command::PlayVoice { track });
+            }
+            Action::SetKnob { track, knob, value } => {
+                assert!(
+                    Knob::of(track).contains(&knob),
+                    "track {track} has no {knob:?}"
+                );
+                if value.is_finite() {
+                    self.state.kit.set(track, knob, value);
+                    let value = self.state.kit.get(track, knob);
+                    self.send(Command::SetKnob { track, knob, value });
+                }
+            }
+            Action::ToggleMute { track } => {
+                let on = !self.state.silencing.muted[track];
+                self.state.silencing.muted[track] = on;
+                self.send(Command::SetMute { track, on });
+            }
+            Action::ToggleSolo { track } => {
+                let on = !self.state.silencing.soloed[track];
+                self.state.silencing.soloed[track] = on;
+                self.send(Command::SetSolo { track, on });
             }
         }
     }

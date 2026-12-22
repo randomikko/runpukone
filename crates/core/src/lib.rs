@@ -5,13 +5,18 @@
 //! audio callback and produces sound.
 
 mod controller;
+mod glide;
+mod kit;
 mod messages;
+mod mixer;
 mod renderer;
 mod sequencer;
 mod voices;
 
 pub use controller::{Action, Controller, State};
+pub use kit::{Kit, Knob};
 pub use messages::Hit;
+pub use mixer::Silencing;
 pub use renderer::Renderer;
 
 pub const STEPS: usize = 16;
