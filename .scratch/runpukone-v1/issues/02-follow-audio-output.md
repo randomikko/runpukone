@@ -6,7 +6,7 @@
 
 **Blocked by:** 01 (Kick in steady time)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] Sound follows a change of default output during playback and while stopped
 - [x] Tempo and pitch stay the same when the new output has a different sample rate
