@@ -219,3 +219,31 @@ fn recording_carries_on_across_a_move() {
     ];
     assert_eq!(hits, expected);
 }
+
+#[test]
+fn patterns_and_the_queued_one_survive_a_move() {
+    let mut rig = Rig::with_block(48_000.0, 1000);
+    let track = 0;
+    // Pattern 2 plays from bar 2 on, with a track of 7 steps. Halfway through
+    // that bar the output changes with pattern 3 queued.
+    rig.steps(&[0]).act(ChoosePattern(1)).steps(&[1]);
+    rig.act(SetTrackLength { track, length: 7 });
+    rig.act(ChoosePattern(2)).steps(&[2, 15]);
+    rig.act(ChoosePattern(0)).act(Play).render(1000);
+    rig.act(ChoosePattern(1)).render(143_000);
+    rig.act(ChoosePattern(2)).render(1000);
+    let before = rig.controller.state().clone();
+    assert_eq!((before.pattern, before.queued), (1, Some(2)));
+    rig.renderer.set_sample_rate(96_000.0);
+    rig.render(1);
+    assert_eq!(*rig.controller.state(), before);
+    rig.render(300_000);
+    // The remaining 47 000 frames of the bar become 94 000, so pattern 3 starts
+    // on frame 239 000.
+    assert_eq!(
+        rig.hit_frames(),
+        // Steps 2 and 9 of bar 2 at the old rate, and 16 at the new one.
+        [0, 102_000, 144_000, 227_000, 263_000, 419_000]
+    );
+    assert_eq!(rig.controller.state().pattern, 2);
+}

@@ -1,6 +1,10 @@
 use crate::TRACKS;
 use crate::kit::Knob;
-use crate::pattern::{Pattern, Step};
+use crate::pattern::{Pattern, Step, Track};
+
+/// How many commands fit in the queue to the renderer. One action must never
+/// need more.
+pub(crate) const COMMANDS: usize = 1024;
 
 /// What the controller tells the renderer.
 #[derive(Clone, Copy, Debug)]
@@ -12,8 +16,19 @@ pub(crate) enum Command {
     /// `run` numbers each press of play, so that reports can be told apart.
     Play {
         run: u64,
+        pattern: usize,
     },
     Stop,
+    /// Changes to this pattern at the end of the bar, or stays with it if it is
+    /// playing already. Replaces an earlier choice.
+    ChoosePattern(usize),
+    /// Says that the patterns before this were those of another project, and
+    /// goes to this one at once, keeping the place in the bar. `project` numbers
+    /// the projects, so that reports can be told apart.
+    StartProject {
+        project: u64,
+        pattern: usize,
+    },
     SetTempo(f64),
     SetSwing(f64),
     SetStep {
@@ -35,11 +50,10 @@ pub(crate) enum Command {
     PlayVoice {
         track: usize,
         velocity: u8,
-        /// The number of a step that this hit takes the place of, counted from
-        /// the start of the run. If it hasn't started yet, the track is silent
-        /// on it. Said here and not in a command of its own, because the step
-        /// might start between two commands.
-        instead_of: Option<u64>,
+        /// A step that this hit takes the place of. If it hasn't started yet,
+        /// the track is silent on it. Said here and not in a command of its own,
+        /// because the step might start between two commands.
+        instead_of: Option<RunStep>,
     },
     SetKnob {
         track: usize,
@@ -56,13 +70,34 @@ pub(crate) enum Command {
     },
 }
 
+/// A step of a run, and the pattern that is playing by then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RunStep {
+    /// Counted from the start of the run, across bars and patterns.
+    pub number: u64,
+    pub pattern: usize,
+    /// The number of the step on which the pattern started.
+    pub pattern_start: u64,
+}
+
+impl RunStep {
+    /// Which of its steps a track is on.
+    ///
+    /// That follows from the time since the pattern started alone, so a track
+    /// whose length is changed and changed back is where it would have been
+    /// anyway.
+    pub fn on_track(self, track: &Track) -> usize {
+        ((self.number - self.pattern_start) % track.length as u64) as usize
+    }
+}
+
 /// What the renderer tells the controller.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Report {
     StepStarted {
         run: u64,
-        /// Counted from the start of the run, across bars.
-        number: u64,
+        project: u64,
+        step: RunStep,
         frame: u64,
         /// When the step after it will start, as things are now.
         next_frame: u64,

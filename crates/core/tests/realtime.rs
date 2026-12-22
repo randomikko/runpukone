@@ -3,7 +3,7 @@
 mod common;
 use common::Rig;
 use runpukone_core::Action::*;
-use runpukone_core::Knob;
+use runpukone_core::{Knob, PATTERNS};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -43,6 +43,9 @@ fn recording_neither_allocates_nor_frees_memory_while_rendering() {
         };
         if i % 100 == 99 {
             rig.act(Undo);
+        }
+        if i % 30 == 0 {
+            rig.act(ChoosePattern(i / 30 % PATTERNS));
         }
         let before = COUNT.get();
         rig.renderer.render(&mut left, &mut right);
@@ -85,6 +88,9 @@ fn rendering_neither_allocates_nor_frees_memory() {
                 track: i % 8,
                 length: 1 + i % 16,
             });
+        if i % 9 == 0 {
+            rig.act(ChoosePattern(i / 9 % PATTERNS));
+        }
         // Now and then, everything at once.
         match i % 100 {
             0 => rig.controller.new_project(),

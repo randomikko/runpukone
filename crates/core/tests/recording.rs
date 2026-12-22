@@ -526,3 +526,170 @@ fn a_project_that_cannot_be_opened_leaves_the_take_going() {
     assert!(rig.controller.state().recording);
     assert_eq!(undo_all(&mut rig), [after, Project::default()]);
 }
+
+/// Two patterns, recording since the start of the first, with the second one
+/// queued. It has a snare on its third step.
+fn recording_with_a_switch_queued(frames: usize, latency: usize) -> Rig {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.latency = latency;
+    rig.act(ChoosePattern(1)).track_steps(SNARE, &[2]);
+    rig.act(SetTrackLength {
+        track: SNARE,
+        length: 7,
+    });
+    rig.act(ChoosePattern(0)).act(ToggleRecording).act(Play);
+    rig.render(1000).act(ChoosePattern(1));
+    rig.render(frames + latency - 1000);
+    rig
+}
+
+/// The steps that are on in a pattern, whether or not it is shown.
+fn steps_in(rig: &Rig, pattern: usize, track: usize) -> Vec<usize> {
+    let track = rig.controller.state().project.patterns[pattern].tracks[track];
+    (0..16).filter(|&step| track.steps[step].on).collect()
+}
+
+#[test]
+fn a_hit_that_snaps_forward_over_a_switch_goes_to_step_1_of_the_coming_pattern() {
+    // The switch comes on frame 96 000. With the longer latencies it has been
+    // rendered already, which is too late to leave anything out.
+    for latency in [0, 500, 2000, 20_000] {
+        let mut rig = recording_with_a_switch_queued(95_000, latency);
+        rig.act(PlayVoice { track: SNARE });
+        assert_eq!(rig.controller.state().pattern, 0, "not heard yet");
+        assert_eq!(steps_in(&rig, 0, SNARE), [0; 0]);
+        assert_eq!(steps_in(&rig, 1, SNARE), [0, 2]);
+        rig.render(150_000 - 95_000 - latency);
+        let mut expected = [
+            (95_000 + latency as u64, None),
+            // Not on 96 000. Then the third step, and the start of the track's
+            // second pass.
+            (108_000, Some(2)),
+            (138_000, Some(0)),
+        ];
+        expected.sort();
+        assert_eq!(hits_on(&rig, SNARE), expected, "latency {latency}");
+    }
+}
+
+#[test]
+fn any_other_hit_near_a_switch_goes_to_the_pattern_being_heard() {
+    for latency in [0, 500, 20_000] {
+        // Nearer to the last step of the old pattern.
+        let mut rig = recording_with_a_switch_queued(92_000, latency);
+        rig.act(PlayVoice { track: TOM });
+        assert_eq!(steps_in(&rig, 0, TOM), [15]);
+        assert_eq!(steps_in(&rig, 1, TOM), [0; 0]);
+        // Just after the switch, and well into the new pattern, where the
+        // snare's eighth step is its first.
+        rig.render(6000).act(PlayVoice { track: TOM });
+        assert_eq!(rig.controller.state().pattern, 1);
+        rig.render(41_000).act(PlayVoice { track: SNARE });
+        assert_eq!(steps_in(&rig, 0, TOM), [15]);
+        assert_eq!(steps_in(&rig, 1, TOM), [0]);
+        assert_eq!(steps_in(&rig, 1, SNARE), [0, 2]);
+        assert_eq!(steps_in(&rig, 0, SNARE), [0; 0]);
+    }
+}
+
+#[test]
+fn a_hit_before_the_bar_line_stays_in_the_pattern_when_no_switch_is_coming() {
+    for cancelled in [false, true] {
+        let mut rig = recording(1000);
+        if cancelled {
+            rig.act(ChoosePattern(1)).render(1000).act(ChoosePattern(0));
+        }
+        rig.render(95_000 - rig.left.len());
+        rig.act(PlayVoice { track: SNARE });
+        assert_eq!(steps_in(&rig, 0, SNARE), [0]);
+        assert_eq!(steps_in(&rig, 1, SNARE), [0; 0]);
+        rig.render(100_000);
+        assert_eq!(hits_on(&rig, SNARE), [(95_000, None), (192_000, Some(0))]);
+    }
+}
+
+#[test]
+fn a_hit_leaves_out_nothing_in_a_pattern_that_it_was_not_recorded_in() {
+    // The snare is on the first step of both patterns. After a hit that snaps
+    // forward to it, the other pattern is chosen, so its snare still sounds.
+    for (queued, then) in [(0, 1), (1, 0)] {
+        let mut rig = Rig::with_block(48_000.0, 100);
+        for pattern in [1, 0] {
+            rig.act(ChoosePattern(pattern)).track_steps(SNARE, &[0]);
+        }
+        rig.act(ToggleRecording).act(Play).render(1000);
+        rig.act(ChoosePattern(queued)).render(94_000);
+        rig.act(PlayAccent { track: SNARE });
+        assert_eq!(
+            rig.controller.state().queued,
+            Some(1).filter(|&p| p == queued)
+        );
+        rig.act(ChoosePattern(then)).render(2000);
+        let hits = [(0, Some(0)), (95_000, None), (96_000, Some(0))];
+        assert_eq!(hits_on(&rig, SNARE), hits);
+        assert_eq!(rig.controller.state().pattern, then);
+    }
+}
+
+#[test]
+fn a_take_goes_on_across_a_switch_and_is_one_undo_step() {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.act(SetTempo(120.5)).act(SetTempo(120.0));
+    let before = project(&rig);
+    rig.act(ToggleRecording).act(Play).render(100);
+    tap(&mut rig, KICK);
+    rig.act(ChoosePattern(4));
+    // Up to the middle of the second bar.
+    for _ in 0..24 {
+        tap(&mut rig, SNARE);
+    }
+    assert!(rig.controller.state().recording);
+    assert_eq!(rig.controller.state().pattern, 4);
+    assert_eq!(steps_in(&rig, 0, KICK), [0]);
+    assert_eq!(steps_in(&rig, 0, SNARE), (1..16).collect::<Vec<_>>());
+    assert_eq!(steps_in(&rig, 4, SNARE), (0..9).collect::<Vec<_>>());
+    let after = project(&rig);
+
+    rig.act(Undo);
+    assert_eq!(project(&rig), before);
+    // The user is told about the pattern that isn't shown.
+    assert_eq!(rig.controller.take_changed_unseen(), [0]);
+    rig.act(Redo).act(Stop);
+    assert_eq!(project(&rig), after);
+    // Stopped, there are changes in the shown pattern, so it stays.
+    rig.act(Undo);
+    assert_eq!(rig.controller.state().pattern, 4);
+    assert_eq!(project(&rig), before);
+}
+
+#[test]
+fn hits_near_a_switch_never_double_or_get_lost_at_any_latency() {
+    // Every frame of the last step and the first one of the bar, in steps, and
+    // with a choice made only just before the hit.
+    for latency in [0, 700, 6500] {
+        for played_at in (90_500..102_000).step_by(300) {
+            let mut rig = Rig::with_block(48_000.0, 100);
+            rig.latency = latency;
+            rig.act(ToggleRecording).act(Play);
+            rig.render(played_at + latency - 100);
+            rig.act(ChoosePattern(1)).render(100);
+            rig.act(PlayVoice { track: SNARE }).render(300_000);
+            let recorded: Vec<_> = (0..2)
+                .flat_map(|pattern| {
+                    steps_in(&rig, pattern, SNARE)
+                        .into_iter()
+                        .map(move |s| (pattern, s))
+                })
+                .collect();
+            assert_eq!(recorded.len(), 1, "at {played_at}, latency {latency}");
+            // The first pass after the hit is on the next pass of that step,
+            // more than half a bar later.
+            let hits = hits_on(&rig, SNARE);
+            let by_hand = hits[0].0;
+            assert_eq!(hits[0].1, None);
+            for hit in &hits[1..] {
+                assert!(hit.0 > by_hand + 48_000, "{hits:?}, latency {latency}");
+            }
+        }
+    }
+}

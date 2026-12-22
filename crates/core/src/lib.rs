@@ -46,7 +46,7 @@ pub const ACCENT_VELOCITY: u8 = 127;
 
 /// Creates both halves of a core that renders at `sample_rate`.
 pub fn new_core(sample_rate: f64) -> (Controller, Renderer) {
-    let (command_tx, command_rx) = rtrb::RingBuffer::new(1024);
+    let (command_tx, command_rx) = rtrb::RingBuffer::new(messages::COMMANDS);
     let (report_tx, report_rx) = rtrb::RingBuffer::new(4096);
     (
         Controller::new(command_tx, report_rx),

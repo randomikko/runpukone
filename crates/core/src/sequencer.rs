@@ -1,7 +1,8 @@
 //! Decides when steps start. Knows nothing about sound.
 
+use crate::messages::RunStep;
 use crate::pattern::{Pattern, Step};
-use crate::{DEFAULT_SWING, DEFAULT_TEMPO, PATTERNS, TRACKS};
+use crate::{DEFAULT_SWING, DEFAULT_TEMPO, PATTERNS, STEPS, TRACKS};
 
 pub(crate) struct Sequencer {
     sample_rate: f64,
@@ -14,13 +15,17 @@ pub(crate) struct Sequencer {
     patterns: [Pattern; PATTERNS],
     /// The pattern being played.
     pattern: usize,
+    /// The number of the step on which it started.
+    pattern_start: u64,
+    /// The pattern to play from the next bar on.
+    chosen: usize,
     /// Where step 0 of this run falls, in fractional frames. All steps are
     /// placed from here, so rounding never accumulates.
     origin: f64,
     /// Counted from the start of the run, across bars.
     next_step: u64,
-    /// The number of the latest step that each track was told to be silent on.
-    skipped: [Option<u64>; TRACKS],
+    /// The latest step that each track was told to be silent on.
+    skipped: [Option<RunStep>; TRACKS],
 }
 
 impl Sequencer {
@@ -33,14 +38,19 @@ impl Sequencer {
             swing_now: DEFAULT_SWING,
             patterns: [Pattern::EMPTY; PATTERNS],
             pattern: 0,
+            pattern_start: 0,
+            chosen: 0,
             origin: 0.0,
             next_step: 0,
             skipped: [None; TRACKS],
         }
     }
 
-    pub fn play(&mut self, now: u64) {
+    pub fn play(&mut self, pattern: usize, now: u64) {
         self.playing = true;
+        self.pattern = pattern;
+        self.pattern_start = 0;
+        self.chosen = pattern;
         self.origin = now as f64;
         self.next_step = 0;
         self.skipped = [None; TRACKS];
@@ -48,6 +58,18 @@ impl Sequencer {
 
     pub fn stop(&mut self) {
         self.playing = false;
+    }
+
+    /// Changes to another pattern at the end of the bar.
+    pub fn choose_pattern(&mut self, pattern: usize) {
+        self.chosen = pattern;
+    }
+
+    /// Changes to another pattern at once, keeping the place in the bar.
+    pub fn go_to_pattern(&mut self, pattern: usize) {
+        self.pattern = pattern;
+        self.chosen = pattern;
+        self.skipped = [None; TRACKS];
     }
 
     /// Changes tempo at `now`, keeping the position within the current step.
@@ -87,14 +109,16 @@ impl Sequencer {
         self.patterns[pattern].tracks[track].length = length;
     }
 
-    /// Makes a track silent on one step of this run, given by its number. Does
-    /// nothing if that step has already started.
-    pub fn skip(&mut self, track: usize, number: u64) {
-        self.skipped[track] = self.skipped[track].max(Some(number));
+    /// Makes a track silent on one step of this run. Does nothing if that step
+    /// has already started, or if another pattern is playing by then.
+    pub fn skip(&mut self, track: usize, step: RunStep) {
+        if self.skipped[track].is_none_or(|latest| latest.number <= step.number) {
+            self.skipped[track] = Some(step);
+        }
     }
 
-    pub fn is_skipped(&self, track: usize, number: u64) -> bool {
-        self.skipped[track] == Some(number)
+    pub fn is_skipped(&self, track: usize, step: RunStep) -> bool {
+        self.skipped[track] == Some(step)
     }
 
     /// A step of the pattern being played.
@@ -104,11 +128,6 @@ impl Sequencer {
 
     pub fn is_playing(&self) -> bool {
         self.playing
-    }
-
-    /// The number of the next step, counted from the start of the run.
-    pub fn next_step(&self) -> u64 {
-        self.next_step
     }
 
     /// The frame at which the next step starts, or would if playing.
@@ -123,19 +142,29 @@ impl Sequencer {
         start.round() as u64
     }
 
-    /// Moves past the next step and returns which of its steps each track is on.
-    ///
-    /// That follows from the time since the start alone, so a track whose
-    /// length is changed and changed back is where it would have been anyway.
-    pub fn advance(&mut self) -> [usize; TRACKS] {
-        let step = self.next_step;
+    /// Moves past the next step and returns it. A bar line is where the pattern
+    /// changes, if another has been chosen.
+    pub fn advance(&mut self) -> RunStep {
+        let number = self.next_step;
         self.next_step += 1;
-        if step.is_multiple_of(2) {
+        if number.is_multiple_of(2) {
             self.swing_now = self.swing;
         }
-        self.patterns[self.pattern]
-            .tracks
-            .map(|track| (step % track.length as u64) as usize)
+        if number.is_multiple_of(STEPS as u64) && self.chosen != self.pattern {
+            self.pattern = self.chosen;
+            self.pattern_start = number;
+        }
+        RunStep {
+            number,
+            pattern: self.pattern,
+            pattern_start: self.pattern_start,
+        }
+    }
+
+    /// Which of its steps each track is on.
+    pub fn playheads(&self, step: RunStep) -> [usize; TRACKS] {
+        let tracks = &self.patterns[step.pattern].tracks;
+        std::array::from_fn(|track| step.on_track(&tracks[track]))
     }
 
     /// The average length of a step, which swing doesn't change.

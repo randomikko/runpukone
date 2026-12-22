@@ -3,7 +3,7 @@
 mod common;
 use common::{KICK, Rig, SNARE};
 use runpukone_core::Action::*;
-use runpukone_core::Knob;
+use runpukone_core::{Knob, PATTERNS, Pattern};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -20,6 +20,15 @@ fn new_file() -> (TempDir, PathBuf) {
 /// Moves everything in a project away from its default.
 fn change_everything(rig: &mut Rig) {
     rig.act(SetTempo(133.7)).act(SetSwing(61.3));
+    for pattern in 1..PATTERNS {
+        rig.act(ChoosePattern(pattern));
+        rig.track_steps(pattern % 8, &[pattern]);
+        rig.act(SetTrackLength {
+            track: 7 - pattern % 8,
+            length: pattern,
+        });
+    }
+    rig.act(ChoosePattern(0));
     for track in 0..8 {
         rig.track_steps(track, &[track, 15 - track, 8]);
         rig.act(SetTrackLength {
@@ -60,8 +69,12 @@ fn a_reopened_project_is_the_same_and_sounds_the_same() {
     let project = |rig: &Rig| rig.controller.state().project.clone();
     assert_eq!(project(&reopened), project(&original));
 
-    original.act(Play).render(100_000);
-    reopened.act(Play).render(100_000);
+    for rig in [&mut original, &mut reopened] {
+        rig.act(Play);
+        for pattern in 0..PATTERNS {
+            rig.act(ChoosePattern(pattern)).render(100_000);
+        }
+    }
     assert_eq!(reopened.hits, original.hits);
     assert!(reopened.left == original.left && reopened.right == original.right);
     assert!(original.left.iter().any(|&s| s != 0.0));
@@ -76,6 +89,23 @@ fn the_file_is_json_with_a_version_number() {
     let json: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(json["version"], 1);
     assert_eq!(json["tempo"], 97.5);
+}
+
+#[test]
+fn a_file_from_before_there_were_16_patterns_opens_with_the_rest_empty() {
+    let (_folder, path) = new_file();
+    let mut original = Rig::new(48_000.0);
+    original.steps(&[3]).controller.save(&path).unwrap();
+    let mut json: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let patterns = json["patterns"].as_array_mut().unwrap();
+    assert_eq!(patterns.len(), PATTERNS);
+    patterns.truncate(1);
+    fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+
+    let mut reopened = Rig::new(48_000.0);
+    reopened.controller.open(&path).unwrap();
+    let patterns: [Pattern; PATTERNS] = reopened.controller.state().project.patterns;
+    assert_eq!(patterns, original.controller.state().project.patterns);
 }
 
 /// Tries to open a file with these contents while a beat plays, checks that
@@ -119,6 +149,8 @@ fn a_file_with_a_value_out_of_range_is_refused() {
         ("/patterns/0/tracks/3/steps/5/velocity", json!(0)),
         ("/patterns/0/tracks/3/steps/5/velocity", json!(128)),
         ("/patterns/0/tracks/3/steps/5/velocity", json!(1000)),
+        ("/patterns/15/tracks/7/steps/15/velocity", json!(0)),
+        ("/patterns/15/tracks/7/length", json!(0)),
     ] {
         let good = altered(|_| {});
         assert!(
@@ -156,6 +188,13 @@ fn a_damaged_file_is_refused() {
         ("no version", remove("", "version")),
         ("version 0", altered(|json| json["version"] = json!(0))),
         ("no patterns", altered(|json| json["patterns"] = json!([]))),
+        (
+            "17 patterns",
+            altered(|json| {
+                let patterns = json["patterns"].as_array_mut().unwrap();
+                patterns.push(patterns[0].clone());
+            }),
+        ),
         (
             "7 tracks",
             altered(|json| {

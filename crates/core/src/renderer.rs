@@ -21,6 +21,7 @@ pub struct Renderer {
     mixer: Mixer,
     frame: u64,
     run: u64,
+    project: u64,
     /// When the controller believes that the next step will start.
     reported_next: Option<u64>,
 }
@@ -42,6 +43,7 @@ impl Renderer {
             mixer: Mixer::new(sample_rate, &Kit::default(), &Silencing::default()),
             frame: 0,
             run: 0,
+            project: 0,
             reported_next: None,
         }
     }
@@ -77,11 +79,16 @@ impl Renderer {
     fn take_commands(&mut self) {
         while let Ok(command) = self.commands.pop() {
             match command {
-                Command::Play { run } => {
+                Command::Play { run, pattern } => {
                     self.run = run;
-                    self.sequencer.play(self.frame);
+                    self.sequencer.play(pattern, self.frame);
                 }
                 Command::Stop => self.sequencer.stop(),
+                Command::ChoosePattern(pattern) => self.sequencer.choose_pattern(pattern),
+                Command::StartProject { project, pattern } => {
+                    self.project = project;
+                    self.sequencer.go_to_pattern(pattern);
+                }
                 Command::SetTempo(bpm) => self.sequencer.set_tempo(bpm, self.frame),
                 Command::SetSwing(percent) => self.sequencer.set_swing(percent),
                 Command::SetStep {
@@ -101,8 +108,8 @@ impl Renderer {
                     velocity,
                     instead_of,
                 } => {
-                    if let Some(number) = instead_of {
-                        self.sequencer.skip(track, number);
+                    if let Some(step) = instead_of {
+                        self.sequencer.skip(track, step);
                     }
                     self.hit(track, None, velocity);
                 }
@@ -142,14 +149,15 @@ impl Renderer {
     }
 
     fn start_step(&mut self) {
-        let number = self.sequencer.next_step();
-        let playheads = self.sequencer.advance();
+        let run_step = self.sequencer.advance();
+        let playheads = self.sequencer.playheads(run_step);
         let next_frame = self.sequencer.next_step_frame();
         // A full queue only means that the interface has stopped looking, so
         // reports that don't fit can be dropped.
         let _ = self.reports.push(Report::StepStarted {
             run: self.run,
-            number,
+            project: self.project,
+            step: run_step,
             frame: self.frame,
             next_frame,
             playheads,
@@ -160,7 +168,7 @@ impl Renderer {
         for (track, step) in playheads.into_iter().enumerate() {
             let Step { on, velocity } = self.sequencer.step(track, step);
             let replaced = track == OPEN_HAT && hat_is_closed;
-            if on && !replaced && !self.sequencer.is_skipped(track, number) {
+            if on && !replaced && !self.sequencer.is_skipped(track, run_step) {
                 self.hit(track, Some(step), velocity);
             }
         }
