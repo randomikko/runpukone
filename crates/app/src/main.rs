@@ -1,4 +1,7 @@
 mod audio;
+mod dialogs;
+mod files;
+mod quit;
 mod ui;
 
 use eframe::egui;

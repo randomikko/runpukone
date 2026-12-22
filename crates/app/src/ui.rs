@@ -9,17 +9,19 @@ use runpukone_core::{
 };
 
 use crate::audio::AudioOutput;
+use crate::files::{Files, Request};
+use crate::quit;
 
 pub const WINDOW_SIZE: Vec2 = vec2(960.0, 618.0);
 
-const PANEL: Color32 = Color32::from_rgb(0x17, 0x18, 0x1b);
+pub const PANEL: Color32 = Color32::from_rgb(0x17, 0x18, 0x1b);
 const STEP_OFF: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x32);
 /// Beats 2 and 4 are a little lighter, so the bar can be read at a glance.
 const STEP_OFF_ALTERNATE: Color32 = Color32::from_rgb(0x38, 0x3b, 0x41);
-const PLAYHEAD: Color32 = Color32::from_rgb(0xf2, 0xf0, 0xea);
+pub const PLAYHEAD: Color32 = Color32::from_rgb(0xf2, 0xf0, 0xea);
 const TEXT: Color32 = Color32::from_rgb(0xc9, 0xc8, 0xc3);
 const TEXT_DIM: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x88);
-const ACCENT: Color32 = Color32::from_rgb(0xff, 0x6a, 0x2b);
+pub const ACCENT: Color32 = Color32::from_rgb(0xff, 0x6a, 0x2b);
 /// The part of a step above its velocity.
 const ACCENT_DIM: Color32 = Color32::from_rgb(0x70, 0x3a, 0x22);
 
@@ -53,6 +55,8 @@ const SELECT_KEYS: [Key; TRACKS] = [
 pub struct App {
     controller: Controller,
     output: AudioOutput,
+    files: Files,
+    title: String,
     /// The track whose knobs are shown.
     selected: usize,
     pressed: Option<PressedStep>,
@@ -79,10 +83,14 @@ impl App {
             style.visuals.selection.bg_fill = ACCENT;
         });
         let repaint = ctx.clone();
-        let (output, controller) = AudioOutput::start(move || repaint.request_repaint());
+        let (output, mut controller) = AudioOutput::start(move || repaint.request_repaint());
+        controller.load_demo();
+        quit::watch(ctx);
         Self {
             controller,
             output,
+            files: Files::new(),
+            title: String::new(),
             selected: 0,
             pressed: None,
         }
@@ -91,6 +99,34 @@ impl App {
     fn follow_playback(&mut self) {
         self.controller.update(self.output.heard_frame());
         self.controller.take_hits();
+    }
+
+    /// Tells the Mac about unsaved changes and shows them in the window's title.
+    fn show_unsaved_changes(&mut self, ctx: &egui::Context) {
+        quit::set_unsaved_changes(self.controller.has_unsaved_changes());
+        let title = self.files.window_title(&self.controller);
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+
+    /// Plays voices and selects tracks.
+    fn take_keys(&mut self, ui: &Ui) {
+        if space_pressed(ui) {
+            self.toggle_play();
+        }
+        for key in keys_pressed(ui) {
+            if let Some(track) = VOICES.iter().position(|(_, voice_key)| *voice_key == key) {
+                self.controller.apply(Action::PlayVoice { track });
+            }
+            // Digits may also be on their way to a number being typed.
+            if let Some(track) = SELECT_KEYS.iter().position(|select_key| *select_key == key)
+                && !ui.ctx().text_edit_focused()
+            {
+                self.selected = track;
+            }
+        }
     }
 
     fn toggle_play(&mut self) {
@@ -115,7 +151,7 @@ impl App {
                 self.toggle_play();
             }
             ui.add_space(16.0);
-            let mut tempo = self.controller.state().tempo;
+            let mut tempo = self.controller.state().project.tempo;
             let slider = egui::Slider::new(&mut tempo, TEMPO_RANGE)
                 .text("Tempo")
                 .suffix(" BPM")
@@ -124,7 +160,7 @@ impl App {
                 self.controller.apply(Action::SetTempo(tempo));
             }
             ui.add_space(16.0);
-            let mut swing = self.controller.state().swing;
+            let mut swing = self.controller.state().project.swing;
             let slider = egui::Slider::new(&mut swing, SWING_RANGE)
                 .text("Swing")
                 .suffix("%")
@@ -159,7 +195,7 @@ impl App {
                 ui.set_min_width(KEY_WIDTH);
                 ui.colored_label(TEXT_DIM, key.name());
             });
-            let silencing = self.controller.state().silencing;
+            let silencing = self.controller.state().project.silencing;
             let selected = track == self.selected;
             let (rect, response) =
                 ui.allocate_exact_size(vec2(NAME_WIDTH, STEP_HEIGHT), Sense::click());
@@ -193,7 +229,7 @@ impl App {
                     ui.allocate_exact_size(vec2(width, STEP_HEIGHT), Sense::click_and_drag());
                 self.edit_step(ui, &response, track, step);
                 let state = self.controller.state();
-                let Step { on, velocity } = state.pattern.tracks[track].steps[step];
+                let Step { on, velocity } = state.project.pattern.tracks[track].steps[step];
                 let dragged = self
                     .pressed
                     .as_ref()
@@ -206,7 +242,7 @@ impl App {
                     on,
                     velocity,
                     alternate: step / 4 % 2 == 1,
-                    active: step < state.pattern.tracks[track].length,
+                    active: step < state.project.pattern.tracks[track].length,
                     playing: state.playheads.is_some_and(|at| at[track] == step),
                     show_velocity: dragged,
                 };
@@ -215,7 +251,7 @@ impl App {
                     response.on_hover_cursor(CursorIcon::ResizeVertical);
                 }
             }
-            let mut length = self.controller.state().pattern.tracks[track].length;
+            let mut length = self.controller.state().project.pattern.tracks[track].length;
             let value = DragValue::new(&mut length).range(1..=STEPS).speed(0.1);
             let response = ui
                 .add_sized([LENGTH_WIDTH, 24.0], value)
@@ -245,7 +281,7 @@ impl App {
                     PLAYHEAD,
                 );
                 for &knob in Knob::of(track) {
-                    let value = self.controller.state().kit.get(track, knob);
+                    let value = self.controller.state().project.kit.get(track, knob);
                     if let Some(value) = turn_knob(ui, name, knob, value) {
                         self.controller
                             .apply(Action::SetKnob { track, knob, value });
@@ -272,7 +308,7 @@ impl App {
             && let Some(pointer) = pointer
         {
             self.selected = track;
-            let before = self.controller.state().pattern.tracks[track].steps[step];
+            let before = self.controller.state().project.pattern.tracks[track].steps[step];
             if !before.on {
                 self.controller.apply(Action::ToggleStep { track, step });
             }
@@ -302,7 +338,9 @@ impl App {
                 let (min, max) = (*VELOCITY_RANGE.start(), *VELOCITY_RANGE.end());
                 let velocity = f32::from(press.before.velocity) + up * VELOCITY_PER_POINT;
                 let velocity = velocity.round().clamp(min.into(), max.into()) as u8;
-                if velocity != self.controller.state().pattern.tracks[track].steps[step].velocity {
+                if velocity
+                    != self.controller.state().project.pattern.tracks[track].steps[step].velocity
+                {
                     self.controller.apply(Action::SetVelocity {
                         track,
                         step,
@@ -321,21 +359,27 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        self.follow_playback();
-        if space_pressed(ui) {
-            self.toggle_play();
+    /// Runs before every [`Self::ui`], and also while the window can't be seen.
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.files.follow_dialog(&mut self.controller, ctx, frame);
+        self.files.handle_closing(&mut self.controller, ctx, frame);
+        if quit::was_refused() {
+            self.files
+                .request(Request::Quit, &mut self.controller, ctx, frame);
         }
-        for key in keys_pressed(ui) {
-            if let Some(track) = VOICES.iter().position(|(_, voice_key)| *voice_key == key) {
-                self.controller.apply(Action::PlayVoice { track });
-            }
-            // Digits may also be on their way to a number being typed.
-            if let Some(track) = SELECT_KEYS.iter().position(|select_key| *select_key == key)
-                && !ui.ctx().text_edit_focused()
-            {
-                self.selected = track;
-            }
+        self.show_unsaved_changes(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        self.follow_playback();
+        let mut request = None;
+        if !self.files.is_asking() {
+            self.take_keys(ui);
+            request = request_made(ui);
+        }
+        if request.is_some() {
+            // A number being typed belongs to the project as it is now.
+            ui.memory_mut(|memory| memory.stop_text_input());
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(PANEL).inner_margin(20.0))
@@ -353,6 +397,13 @@ impl eframe::App for App {
                 ui.add_space(16.0);
                 self.knobs(ui);
             });
+        if let Some(request) = request {
+            self.files
+                .request(request, &mut self.controller, ui.ctx(), frame);
+        }
+        self.files
+            .show_message(&mut self.controller, ui.ctx(), frame);
+        self.show_unsaved_changes(ui.ctx());
         if self.controller.state().playing {
             ui.ctx().request_repaint();
         }
@@ -546,6 +597,30 @@ fn space_pressed(ui: &Ui) -> bool {
             _ => true,
         });
         fresh
+    })
+}
+
+/// What a shortcut that has just been pressed asks for.
+fn request_made(ui: &Ui) -> Option<Request> {
+    ui.input(|input| {
+        input.events.iter().find_map(|event| match event {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } if modifiers.command && !modifiers.ctrl && !modifiers.alt => {
+                match (key, modifiers.shift) {
+                    (Key::N, false) => Some(Request::New),
+                    (Key::O, false) => Some(Request::Open),
+                    (Key::S, false) => Some(Request::Save),
+                    (Key::S, true) => Some(Request::SaveAs),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
     })
 }
 

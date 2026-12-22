@@ -6,3 +6,7 @@ publish.workspace = true
 
 [dependencies]
 rtrb = "0.4"
+# Knob values must come back exactly as they were saved.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"

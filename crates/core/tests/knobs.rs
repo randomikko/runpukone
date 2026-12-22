@@ -206,7 +206,7 @@ fn every_voice_has_the_shared_knobs_and_its_own() {
 fn a_knob_starts_at_its_default_and_stays_within_its_range() {
     let mut rig = Rig::new(48_000.0);
     for (track, knob) in all_knobs() {
-        let get = |rig: &Rig| rig.controller.state().kit.get(track, knob);
+        let get = |rig: &Rig| rig.controller.state().project.kit.get(track, knob);
         assert_eq!(get(&rig), knob.default());
         let range = knob.range();
         rig.act(set(track, knob, 1000.0));

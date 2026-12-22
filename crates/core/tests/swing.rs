@@ -36,12 +36,12 @@ fn every_second_step_is_late_by_an_exact_number_of_samples() {
 
 #[test]
 fn swing_stays_between_50_and_75_percent() {
-    assert_eq!(Rig::new(48_000.0).controller.state().swing, 50.0);
+    assert_eq!(Rig::new(48_000.0).controller.state().project.swing, 50.0);
     for (asked, swing, second_step) in [(0.0, 50.0, 6000), (99.0, 75.0, 9000)] {
         let mut rig = rolling();
         rig.act(SetSwing(asked)).act(SetSwing(f64::NAN)).act(Play);
         rig.render(12_000);
-        assert_eq!(rig.controller.state().swing, swing);
+        assert_eq!(rig.controller.state().project.swing, swing);
         assert_eq!(rig.hit_frames(), [0, second_step]);
     }
 }

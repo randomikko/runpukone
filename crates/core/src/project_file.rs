@@ -1,0 +1,193 @@
+//! Turns a project into a file and back.
+//!
+//! The file is JSON. The pattern and silencing types are stored as they are, so
+//! renaming a field in them changes the format.
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt::{self, Display};
+use std::fs;
+use std::io::{self, Write};
+use std::ops::RangeInclusive;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::kit::{Kit, Knob};
+use crate::mixer::Silencing;
+use crate::pattern::Pattern;
+use crate::project::Project;
+use crate::{STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE};
+
+const VERSION: u64 = 1;
+
+#[derive(Serialize, Deserialize)]
+struct File {
+    version: u64,
+    tempo: f64,
+    swing: f64,
+    /// The knobs of each track's voice, by name.
+    kit: [BTreeMap<String, f64>; TRACKS],
+    silencing: Silencing,
+    patterns: [Pattern; 1],
+}
+
+#[derive(Deserialize)]
+struct Header {
+    version: u64,
+}
+
+/// Why a project file can't be opened.
+#[derive(Debug)]
+pub enum OpenError {
+    Unreadable(io::Error),
+    Damaged(String),
+    /// The file was saved by a newer version of Runpukone.
+    Newer,
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Unreadable(error) => write!(f, "The file can't be read: {error}."),
+            Self::Damaged(problem) => write!(
+                f,
+                "The file is damaged or isn't a Runpukone project.\nDetails: {problem}."
+            ),
+            Self::Newer => write!(
+                f,
+                "The file was saved by a newer version of Runpukone. Update Runpukone to open it."
+            ),
+        }
+    }
+}
+
+impl Error for OpenError {}
+
+impl From<serde_json::Error> for OpenError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Damaged(error.to_string())
+    }
+}
+
+impl Project {
+    /// The contents of a project file.
+    fn to_json(&self) -> Vec<u8> {
+        let file = File {
+            version: VERSION,
+            tempo: self.tempo,
+            swing: self.swing,
+            kit: std::array::from_fn(|track| {
+                let knobs = Knob::of(track).iter();
+                knobs
+                    .map(|&knob| (name(knob).into(), self.kit.get(track, knob)))
+                    .collect()
+            }),
+            silencing: self.silencing,
+            patterns: [self.pattern],
+        };
+        serde_json::to_vec_pretty(&file).expect("a project is always valid JSON")
+    }
+
+    /// Checks everything, so that whatever comes out is safe to play.
+    fn from_json(json: &[u8]) -> Result<Self, OpenError> {
+        // The version comes first, because anything else may have changed in a
+        // newer one.
+        let Header { version } = serde_json::from_slice(json)?;
+        if version > VERSION {
+            return Err(OpenError::Newer);
+        }
+        if version == 0 {
+            return Err(OpenError::Damaged("there is no version 0".into()));
+        }
+        let file: File = serde_json::from_slice(json)?;
+        check("tempo", file.tempo, TEMPO_RANGE)?;
+        check("swing", file.swing, SWING_RANGE)?;
+        for track in file.patterns.iter().flat_map(|pattern| &pattern.tracks) {
+            check("track length", track.length, 1..=STEPS)?;
+            for step in &track.steps {
+                check("velocity", step.velocity, VELOCITY_RANGE)?;
+            }
+        }
+        let mut kit = Kit::default();
+        for (track, knobs) in file.kit.iter().enumerate() {
+            for (knob_name, &value) in knobs {
+                let mut knobs = Knob::of(track).iter();
+                let Some(&knob) = knobs.find(|&&knob| name(knob) == knob_name) else {
+                    let problem = format!("track {} has no knob {knob_name:?}", track + 1);
+                    return Err(OpenError::Damaged(problem));
+                };
+                check(knob_name, value, knob.range())?;
+                kit.set(track, knob, value);
+            }
+        }
+        let [pattern] = file.patterns;
+        Ok(Self {
+            tempo: file.tempo,
+            swing: file.swing,
+            pattern,
+            kit,
+            silencing: file.silencing,
+        })
+    }
+
+    /// Writes a new file beside the old one and then puts it in its place, so
+    /// that the old one survives if anything goes wrong.
+    pub fn write(&self, path: &Path) -> io::Result<()> {
+        // Replaces the file that a link points to, not the link.
+        let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        let old_permissions = fs::metadata(path).map(|old| old.permissions()).ok();
+        if old_permissions.as_ref().is_some_and(|old| old.readonly()) {
+            let denied = io::ErrorKind::PermissionDenied;
+            return Err(io::Error::new(denied, "the file is locked"));
+        }
+        let folder = path.parent().filter(|path| !path.as_os_str().is_empty());
+        let mut file = tempfile::Builder::new()
+            .prefix(".runpukone-")
+            .permissions(fs::Permissions::from_mode(0o666))
+            .tempfile_in(folder.unwrap_or(Path::new(".")))?;
+        file.write_all(&self.to_json())?;
+        if let Some(permissions) = old_permissions {
+            file.as_file().set_permissions(permissions)?;
+        }
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        Ok(())
+    }
+
+    pub fn read(path: &Path) -> Result<Self, OpenError> {
+        Self::from_json(&fs::read(path).map_err(OpenError::Unreadable)?)
+    }
+}
+
+/// NaN is outside every range.
+fn check<T: PartialOrd + Display>(
+    what: &str,
+    value: T,
+    range: RangeInclusive<T>,
+) -> Result<(), OpenError> {
+    if range.contains(&value) {
+        return Ok(());
+    }
+    let (low, high) = range.into_inner();
+    Err(OpenError::Damaged(format!(
+        "the {what} is {value}, but should be from {low} to {high}"
+    )))
+}
+
+/// What a knob is called in the file.
+fn name(knob: Knob) -> &'static str {
+    match knob {
+        Knob::Level => "level",
+        Knob::Pan => "pan",
+        Knob::Tune => "tune",
+        Knob::Decay => "decay",
+        Knob::Click => "click",
+        Knob::Drive => "drive",
+        Knob::Snappiness => "snappiness",
+        Knob::Tone => "tone",
+        Knob::Spread => "spread",
+        Knob::Sweep => "sweep",
+    }
+}

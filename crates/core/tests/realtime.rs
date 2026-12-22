@@ -60,6 +60,12 @@ fn rendering_neither_allocates_nor_frees_memory() {
                 track: i % 8,
                 length: 1 + i % 16,
             });
+        // Now and then, everything at once.
+        match i % 50 {
+            20 => rig.controller.load_demo(),
+            40 => rig.controller.new_project(),
+            _ => {}
+        }
         let before = COUNT.get();
         rig.renderer.render(&mut left, &mut right);
         count += COUNT.get() - before;

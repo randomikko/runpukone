@@ -1,14 +1,16 @@
 use std::collections::VecDeque;
+use std::io;
+use std::path::Path;
 
 use rtrb::{Consumer, Producer};
 
-use crate::kit::{Kit, Knob};
+use crate::demo;
+use crate::kit::Knob;
 use crate::messages::{Command, Hit, Report};
-use crate::mixer::Silencing;
-use crate::pattern::{Pattern, Step};
-use crate::{
-    DEFAULT_SWING, DEFAULT_TEMPO, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
-};
+use crate::pattern::Step;
+use crate::project::Project;
+use crate::project_file::OpenError;
+use crate::{STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE};
 
 /// Everything a person can do to the drum machine.
 #[derive(Clone, Copy, Debug)]
@@ -57,11 +59,7 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub playing: bool,
-    pub tempo: f64,
-    pub swing: f64,
-    pub pattern: Pattern,
-    pub kit: Kit,
-    pub silencing: Silencing,
+    pub project: Project,
     /// The step being heard right now on each track, while playing.
     pub playheads: Option<[usize; TRACKS]>,
 }
@@ -78,6 +76,8 @@ pub struct Controller {
     coming_steps: VecDeque<(u64, [usize; TRACKS])>,
     run: u64,
     state: State,
+    /// The project as it was last saved, opened or started.
+    saved: Project,
 }
 
 impl Controller {
@@ -91,13 +91,10 @@ impl Controller {
             run: 0,
             state: State {
                 playing: false,
-                tempo: DEFAULT_TEMPO,
-                swing: DEFAULT_SWING,
-                pattern: Pattern::EMPTY,
-                kit: Kit::default(),
-                silencing: Silencing::default(),
+                project: Project::default(),
                 playheads: None,
             },
+            saved: Project::default(),
         }
     }
 
@@ -121,14 +118,14 @@ impl Controller {
             Action::SetTempo(bpm) => {
                 if bpm.is_finite() {
                     let bpm = bpm.clamp(*TEMPO_RANGE.start(), *TEMPO_RANGE.end());
-                    self.state.tempo = bpm;
+                    self.state.project.tempo = bpm;
                     self.send(Command::SetTempo(bpm));
                 }
             }
             Action::SetSwing(percent) => {
                 if percent.is_finite() {
                     let percent = percent.clamp(*SWING_RANGE.start(), *SWING_RANGE.end());
-                    self.state.swing = percent;
+                    self.state.project.swing = percent;
                     self.send(Command::SetSwing(percent));
                 }
             }
@@ -145,7 +142,7 @@ impl Controller {
             }
             Action::SetTrackLength { track, length } => {
                 let length = length.clamp(1, STEPS);
-                self.state.pattern.tracks[track].length = length;
+                self.state.project.pattern.tracks[track].length = length;
                 self.send(Command::SetTrackLength { track, length });
             }
             Action::PlayVoice { track } => {
@@ -158,22 +155,52 @@ impl Controller {
                     "track {track} has no {knob:?}"
                 );
                 if value.is_finite() {
-                    self.state.kit.set(track, knob, value);
-                    let value = self.state.kit.get(track, knob);
+                    self.state.project.kit.set(track, knob, value);
+                    let value = self.state.project.kit.get(track, knob);
                     self.send(Command::SetKnob { track, knob, value });
                 }
             }
             Action::ToggleMute { track } => {
-                let on = !self.state.silencing.muted[track];
-                self.state.silencing.muted[track] = on;
+                let on = !self.state.project.silencing.muted[track];
+                self.state.project.silencing.muted[track] = on;
                 self.send(Command::SetMute { track, on });
             }
             Action::ToggleSolo { track } => {
-                let on = !self.state.silencing.soloed[track];
-                self.state.silencing.soloed[track] = on;
+                let on = !self.state.project.silencing.soloed[track];
+                self.state.project.silencing.soloed[track] = on;
                 self.send(Command::SetSolo { track, on });
             }
         }
+    }
+
+    /// Starts an empty project, dropping any unsaved changes.
+    pub fn new_project(&mut self) {
+        self.replace_project(Project::default());
+    }
+
+    /// Starts from the demo beat, dropping any unsaved changes.
+    pub fn load_demo(&mut self) {
+        self.replace_project(demo::project());
+    }
+
+    /// Opens a project file, dropping any unsaved changes. If that fails,
+    /// nothing changes.
+    pub fn open(&mut self, path: &Path) -> Result<(), OpenError> {
+        self.replace_project(Project::read(path)?);
+        Ok(())
+    }
+
+    /// Saves the project as a file. If that fails, a file that was there
+    /// before is still there as it was.
+    pub fn save(&mut self, path: &Path) -> io::Result<()> {
+        self.state.project.write(path)?;
+        self.saved = self.state.project.clone();
+        Ok(())
+    }
+
+    /// Whether the project differs from the one last saved, opened or started.
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.state.project != self.saved
     }
 
     /// Takes in what the renderer has reported. `heard` is the frame now
@@ -208,10 +235,54 @@ impl Controller {
     }
 
     fn edit_step(&mut self, track: usize, step: usize, edit: impl FnOnce(&mut Step)) {
-        let to = &mut self.state.pattern.tracks[track].steps[step];
+        let to = &mut self.state.project.pattern.tracks[track].steps[step];
         edit(to);
         let to = *to;
         self.send(Command::SetStep { track, step, to });
+    }
+
+    /// Starts over with another project. All ways to do that come through here.
+    fn replace_project(&mut self, project: Project) {
+        self.set_project(project);
+        self.saved = self.state.project.clone();
+    }
+
+    /// Changes to another project, telling the renderer only what differs. A
+    /// playing beat carries on from where it is.
+    fn set_project(&mut self, project: Project) {
+        let old = std::mem::replace(&mut self.state.project, project.clone());
+        if project.tempo != old.tempo {
+            self.send(Command::SetTempo(project.tempo));
+        }
+        if project.swing != old.swing {
+            self.send(Command::SetSwing(project.swing));
+        }
+        for track in 0..TRACKS {
+            let (new_track, old_track) = (project.pattern.tracks[track], old.pattern.tracks[track]);
+            for (step, to) in new_track.steps.into_iter().enumerate() {
+                if to != old_track.steps[step] {
+                    self.send(Command::SetStep { track, step, to });
+                }
+            }
+            let length = new_track.length;
+            if length != old_track.length {
+                self.send(Command::SetTrackLength { track, length });
+            }
+            for &knob in Knob::of(track) {
+                let value = project.kit.get(track, knob);
+                if value != old.kit.get(track, knob) {
+                    self.send(Command::SetKnob { track, knob, value });
+                }
+            }
+            let on = project.silencing.muted[track];
+            if on != old.silencing.muted[track] {
+                self.send(Command::SetMute { track, on });
+            }
+            let on = project.silencing.soloed[track];
+            if on != old.silencing.soloed[track] {
+                self.send(Command::SetSolo { track, on });
+            }
+        }
     }
 
     fn clear_playheads(&mut self) {
