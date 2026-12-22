@@ -47,6 +47,11 @@ fn recording_neither_allocates_nor_frees_memory_while_rendering() {
         if i % 30 == 0 {
             rig.act(ChoosePattern(i / 30 % PATTERNS));
         }
+        match i % 70 {
+            20 => rig.act(ShowPattern(i / 70 % PATTERNS)),
+            60 => rig.act(FollowPlayback),
+            _ => &mut rig,
+        };
         let before = COUNT.get();
         rig.renderer.render(&mut left, &mut right);
         count += COUNT.get() - before;
@@ -121,6 +126,12 @@ fn rendering_neither_allocates_nor_frees_memory() {
         if i % 9 == 0 {
             rig.act(ChoosePattern(i / 9 % PATTERNS));
         }
+        // Another pattern than the playing one is edited half of the time.
+        match i % 14 {
+            0 => rig.act(ShowPattern(i / 14 % PATTERNS)),
+            7 => rig.act(FollowPlayback),
+            _ => &mut rig,
+        };
         // Now and then, everything at once.
         match i % 100 {
             0 => rig.controller.new_project(),

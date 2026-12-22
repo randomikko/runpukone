@@ -298,8 +298,8 @@ impl App {
         );
     }
 
-    /// The 16 patterns: the one that is shown is lit, and the queued one is
-    /// outlined.
+    /// The 16 patterns: the one that is shown is lit, the playing one has a
+    /// triangle, and the queued one is outlined.
     fn patterns(&mut self, ui: &mut Ui) {
         const SIZE: Vec2 = vec2(30.0, 28.0);
         ui.horizontal(|ui| {
@@ -308,34 +308,91 @@ impl App {
             ui.colored_label(TEXT_DIM, "Pattern");
             for pattern in 0..PATTERNS {
                 let (rect, response) = ui.allocate_exact_size(SIZE, Sense::click());
-                // Chosen by the press and not the release, because the bar might
-                // end between them.
-                let pressed = ui.input(|input| input.pointer.primary_pressed());
-                if (pressed && response.is_pointer_button_down_on()) || response.clicked() {
-                    self.controller.apply(Action::ChoosePattern(pattern));
+                if pressed_or_clicked(ui, &response) {
+                    self.controller
+                        .apply(match self.controller.state().following {
+                            true => Action::ChoosePattern(pattern),
+                            false => Action::ShowPattern(pattern),
+                        });
                     self.notice = None;
                 }
                 let state = self.controller.state();
-                let (shown, queued) = (state.pattern == pattern, state.queued == Some(pattern));
-                let label = match queued {
-                    true => format!("Pattern {}, queued", pattern + 1),
-                    false => format!("Pattern {}", pattern + 1),
+                let look = PatternLook {
+                    shown: state.pattern == pattern,
+                    playing: state.playing_pattern == Some(pattern),
+                    queued: state.queued == Some(pattern),
                 };
-                response
-                    .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, shown, &label));
-                draw_pattern(ui, rect, pattern, shown, queued);
+                let mut label = format!("Pattern {}", pattern + 1);
+                if look.playing {
+                    label += ", playing";
+                }
+                if look.queued {
+                    label += ", queued";
+                }
+                response.widget_info(|| {
+                    WidgetInfo::selected(Role::RadioButton, true, look.shown, &label)
+                });
+                draw_pattern(ui, rect, pattern, &look);
             }
             ui.add_space(GAP);
+            self.pattern_clicks(ui);
             let right = egui::Layout::right_to_left(Align::Center);
-            ui.with_layout(right, |ui| {
-                self.exporter.show_button(ui, &self.controller);
-                let left = egui::Layout::left_to_right(Align::Center);
-                ui.with_layout(left, |ui| self.show_notice(ui));
-            });
+            ui.with_layout(right, |ui| self.exporter.show_button(ui, &self.controller));
         });
     }
 
-    /// Shows a text next to the pattern buttons for a while.
+    /// Chooses what clicking a pattern does.
+    fn pattern_clicks(&mut self, ui: &mut Ui) {
+        let shown = self.controller.state().pattern;
+        for (name, following, action, label, help) in [
+            (
+                "Play",
+                true,
+                Action::FollowPlayback,
+                "Clicking a pattern plays it",
+                "Click a pattern to play it from the next bar on. \
+                 The grid shows what is playing.",
+            ),
+            (
+                "Edit",
+                false,
+                Action::ShowPattern(shown),
+                "Clicking a pattern edits it",
+                "Click a pattern to edit it while another one plays.",
+            ),
+        ] {
+            let chosen = self.controller.state().following == following;
+            let (rect, response) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
+            if pressed_or_clicked(ui, &response) && !chosen {
+                self.controller.apply(action);
+                self.notice = None;
+            }
+            response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, chosen, label));
+            draw_switch(ui, rect, name, chosen);
+            response.on_hover_text(help);
+        }
+    }
+
+    /// Says what is playing, or where recorded hits go, if that isn't the
+    /// pattern on the grid.
+    fn elsewhere(&self, ui: &mut Ui) {
+        let state = self.controller.state();
+        let Some(playing) = state.playing_pattern else {
+            return;
+        };
+        if playing == state.pattern {
+            return;
+        }
+        let number = playing + 1;
+        if state.recording {
+            ui.colored_label(ACCENT, format!("Recording goes to pattern {number}"));
+        } else {
+            ui.label(format!("Pattern {number} is playing"));
+        }
+        ui.add_space(GAP);
+    }
+
+    /// Shows a text above the grid for a while.
     fn notify(&mut self, ui: &Ui, text: String) {
         const SECONDS: f64 = 5.0;
         self.notice = Some(Notice {
@@ -639,8 +696,16 @@ impl eframe::App for App {
                 self.patterns(ui);
                 ui.horizontal(|ui| {
                     self.step_values(ui);
+                    ui.add_space(GAP);
                     let right = egui::Layout::right_to_left(Align::Center);
-                    ui.with_layout(right, |ui| ui.colored_label(TEXT_DIM, "Length"));
+                    ui.with_layout(right, |ui| {
+                        ui.colored_label(TEXT_DIM, "Length");
+                        let left = egui::Layout::left_to_right(Align::Center);
+                        ui.with_layout(left, |ui| {
+                            self.elsewhere(ui);
+                            self.show_notice(ui);
+                        });
+                    });
                 });
                 for track in 0..TRACKS {
                     self.track(ui, track);
@@ -819,27 +884,45 @@ fn draw_step(ui: &Ui, rect: Rect, look: &StepLook) {
     }
 }
 
-fn draw_pattern(ui: &Ui, rect: Rect, pattern: usize, shown: bool, queued: bool) {
+struct PatternLook {
+    shown: bool,
+    playing: bool,
+    queued: bool,
+}
+
+fn draw_pattern(ui: &Ui, rect: Rect, pattern: usize, look: &PatternLook) {
     const CORNERS: f32 = 4.0;
-    let (fill, text) = match (shown, queued) {
+    let (fill, text) = match (look.shown, look.queued) {
         (true, _) => (ACCENT, PANEL),
         (false, true) => (STEP_OFF, ACCENT),
         (false, false) => (STEP_OFF, TEXT),
     };
     let painter = ui.painter();
     painter.rect_filled(rect, CORNERS, fill);
-    if queued {
-        let stroke = egui::Stroke::new(2.0, ACCENT);
+    if look.queued {
+        // Set in from the edge if the button is lit, so that it can be seen.
+        let (rect, color) = match look.shown {
+            true => (rect.shrink(2.0), PANEL),
+            false => (rect, ACCENT),
+        };
+        let stroke = egui::Stroke::new(2.0, color);
         painter.rect_stroke(rect, CORNERS, stroke, egui::StrokeKind::Inside);
     }
+    let mut center = rect.center();
+    if look.playing {
+        // Beside the number, which makes room for it.
+        center.x += 5.0;
+        let left = rect.left_center() + vec2(5.0, 0.0);
+        let corners = [vec2(0.0, -4.5), vec2(7.0, 0.0), vec2(0.0, 4.5)];
+        let color = if look.shown { PANEL } else { PLAYHEAD };
+        painter.add(egui::Shape::convex_polygon(
+            corners.map(|corner| left + corner).to_vec(),
+            color,
+            egui::Stroke::NONE,
+        ));
+    }
     let font = FontId::proportional(13.0);
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        pattern + 1,
-        font,
-        text,
-    );
+    painter.text(center, Align2::CENTER_CENTER, pattern + 1, font, text);
 }
 
 fn draw_name(ui: &Ui, rect: Rect, name: &str, selected: bool, audible: bool) {
@@ -988,6 +1071,14 @@ fn knob_value(knob: Knob, value: f64) -> String {
         Knob::Tune => format!("{:+.1} st", (value * 10.0).round() / 10.0 + 0.0),
         _ => whole.to_string(),
     }
+}
+
+/// Whether a button has been pressed with the mouse, or clicked by other means.
+/// For what depends on the pattern being heard, which might change between the
+/// press and the release.
+fn pressed_or_clicked(ui: &Ui, response: &Response) -> bool {
+    let pressed = ui.input(|input| input.pointer.primary_pressed());
+    (pressed && response.is_pointer_button_down_on()) || response.clicked()
 }
 
 /// Takes Space away from egui, which would otherwise also press whichever

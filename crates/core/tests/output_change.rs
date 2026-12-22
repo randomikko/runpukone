@@ -371,6 +371,29 @@ fn patterns_and_the_queued_one_survive_a_move() {
 }
 
 #[test]
+fn another_pattern_being_edited_survives_a_move() {
+    let mut rig = Rig::with_block(48_000.0, 1000);
+    rig.steps(&[0]).act(Play).render(47_000);
+    // Pattern 3 is queued and pattern 5 edited, on both sides of the move.
+    rig.act(ChoosePattern(2)).act(ShowPattern(2)).steps(&[1]);
+    rig.act(ShowPattern(4)).steps(&[4]).render(1000);
+    let before = rig.controller.state().clone();
+    rig.renderer.set_sample_rate(96_000.0);
+    rig.render(1);
+    assert_eq!(*rig.controller.state(), before);
+    rig.steps(&[8]).render(110_000);
+    let state = rig.controller.state();
+    assert_eq!((state.pattern, state.playing_pattern), (4, Some(2)));
+    assert_eq!(state.playheads, None);
+    // The 48 000 frames left of the bar become 96 000, and a step 12 000.
+    assert_eq!(rig.hit_frames(), [0, 156_000]);
+    let start = rig.left.len() as u64;
+    rig.hits.clear();
+    rig.act(Stop).act(Play).render(97_000);
+    assert_eq!(rig.hit_frames(), [start + 48_000, start + 96_000]);
+}
+
+#[test]
 fn work_restored_after_a_crash_survives_a_move() {
     let folder = tempfile::tempdir().unwrap();
     let mut crashed = Rig::new(48_000.0);

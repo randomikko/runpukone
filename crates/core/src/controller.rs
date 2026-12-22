@@ -23,10 +23,11 @@ const FIRST_PATTERN: usize = 0;
 /// Everything a person can do to the drum machine.
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
-    /// Starts from step 1, also when already playing, with the pattern that is
-    /// queued, if any.
+    /// Starts from step 1. While stopped, it starts the pattern that is shown,
+    /// and while playing, the one that is queued, if any.
     Play,
-    /// Goes to the pattern that is queued, if any.
+    /// While following playback, goes to the pattern that is queued, if any.
+    /// Otherwise the shown pattern stays, and is the one that plays next.
     Stop,
     /// Beats per minute, kept within [`TEMPO_RANGE`].
     SetTempo(f64),
@@ -36,6 +37,12 @@ pub enum Action {
     /// at the end of the bar, and choosing the one that is playing cancels
     /// whichever was queued. While stopped, it is shown at once.
     ChoosePattern(usize),
+    /// Shows a pattern, counted from 0, so that it can be edited, and leaves
+    /// playback and the queued pattern alone. The grid then stays on it,
+    /// whichever pattern plays, until [`Action::FollowPlayback`].
+    ShowPattern(usize),
+    /// Shows the pattern being heard from now on, as at the start.
+    FollowPlayback,
     ToggleStep {
         track: usize,
         step: usize,
@@ -69,8 +76,8 @@ pub enum Action {
     /// Plays a track's voice right away, whether or not the pattern is playing.
     ///
     /// If it is playing and recording is on, the hit is also recorded on the
-    /// step nearest to what is being heard. It replaces the velocity of a step
-    /// that is already on.
+    /// step nearest to what is being heard, also when another pattern is shown.
+    /// It replaces the velocity of a step that is already on.
     PlayVoice {
         track: usize,
     },
@@ -111,8 +118,8 @@ pub enum Action {
     /// beginning another one ends this one.
     BeginEdit,
     EndEdit,
-    /// Takes back the latest edit to the project. While stopped, this shows the
-    /// pattern that it changes: see also
+    /// Takes back the latest edit to the project, and shows the pattern that it
+    /// changes, unless the grid is following playback: see also
     /// [`Controller::take_changed_unseen`]. Playback goes on, and so does
     /// recording: during a take this takes back what it has done so far.
     Undo,
@@ -128,12 +135,16 @@ pub struct State {
     /// Whether voices played by hand are recorded while playing.
     pub recording: bool,
     pub project: Project,
-    /// The pattern that is shown and edited, counted from 0. While playing, it
-    /// is the one being heard.
+    /// The pattern that is shown and edited, counted from 0.
     pub pattern: usize,
-    /// The pattern that comes next, if it is another one.
+    /// Whether the pattern being heard is the one shown, whenever playing.
+    pub following: bool,
+    /// The pattern being heard, while playing.
+    pub playing_pattern: Option<usize>,
+    /// The pattern that is heard next, if it is another one.
     pub queued: Option<usize>,
-    /// The step being heard right now on each track, while playing.
+    /// The step being heard right now on each track, while the shown pattern is
+    /// playing.
     pub playheads: Option<[usize; TRACKS]>,
 }
 
@@ -204,6 +215,8 @@ impl Controller {
                 recording: false,
                 project: Project::default(),
                 pattern: 0,
+                following: true,
+                playing_pattern: None,
                 queued: None,
                 playheads: None,
             },
@@ -222,7 +235,7 @@ impl Controller {
                 self.clear_playheads();
                 self.run += 1;
                 self.state.playing = true;
-                self.show_pattern(self.chosen);
+                self.hear_pattern(self.chosen);
                 self.send(Command::Play {
                     run: self.run,
                     pattern: self.chosen,
@@ -232,7 +245,13 @@ impl Controller {
                 self.clear_playheads();
                 self.state.playing = false;
                 self.state.recording = false;
-                self.show_pattern(self.chosen);
+                self.state.playing_pattern = None;
+                self.state.queued = None;
+                self.show_pattern(if self.state.following {
+                    self.chosen
+                } else {
+                    self.state.pattern
+                });
                 self.send(Command::Stop);
             }
             Action::SetTempo(bpm) => {
@@ -252,6 +271,17 @@ impl Controller {
             Action::ChoosePattern(pattern) => {
                 assert!(pattern < PATTERNS, "no pattern {pattern}");
                 self.choose_pattern(pattern);
+            }
+            Action::ShowPattern(pattern) => {
+                assert!(pattern < PATTERNS, "no pattern {pattern}");
+                self.state.following = false;
+                self.show_pattern(pattern);
+            }
+            Action::FollowPlayback => {
+                self.state.following = true;
+                if let Some(playing) = self.state.playing_pattern {
+                    self.show_pattern(playing);
+                }
             }
             Action::ToggleStep { track, step } => {
                 self.edit_step(self.state.pattern, track, step, |step| step.on = !step.on);
@@ -446,8 +476,7 @@ impl Controller {
             && started.frame <= heard
         {
             self.heard_step = Some(started);
-            self.state.playheads = Some(started.playheads);
-            self.show_pattern(started.step.pattern);
+            self.hear_pattern(started.step.pattern);
             self.coming_steps.pop_front();
         }
     }
@@ -526,19 +555,39 @@ impl Controller {
     }
 
     fn choose_pattern(&mut self, pattern: usize) {
-        self.chosen = pattern;
-        if self.state.playing {
+        if let Some(playing) = self.state.playing_pattern {
+            self.chosen = pattern;
             self.send(Command::ChoosePattern(pattern));
-            self.show_pattern(self.state.pattern);
+            self.hear_pattern(playing);
         } else {
             self.show_pattern(pattern);
         }
     }
 
-    /// Shows a pattern. If it isn't the one chosen, that one is still to come.
+    /// Shows a pattern. While stopped, it is also the one to play next.
     fn show_pattern(&mut self, pattern: usize) {
         self.state.pattern = pattern;
+        if !self.state.playing {
+            self.chosen = pattern;
+        }
+        self.show_playheads();
+    }
+
+    /// Takes in which pattern is being heard. If it isn't the one chosen, that
+    /// one is still to come.
+    fn hear_pattern(&mut self, pattern: usize) {
+        self.state.playing_pattern = Some(pattern);
         self.state.queued = (self.chosen != pattern).then_some(self.chosen);
+        if self.state.following {
+            self.state.pattern = pattern;
+        }
+        self.show_playheads();
+    }
+
+    fn show_playheads(&mut self) {
+        let shown = self.state.pattern;
+        let heard = self.heard_step.filter(|heard| heard.step.pattern == shown);
+        self.state.playheads = heard.map(|heard| heard.playheads);
     }
 
     /// Undoes or redoes an edit, making sure that the user can tell what
@@ -548,11 +597,13 @@ impl Controller {
         self.set_project(project);
         let after = &self.state.project.patterns;
         let mut changed: Vec<_> = (0..PATTERNS).filter(|&i| before[i] != after[i]).collect();
-        if !self.state.playing
+        // The grid can't both follow playback and go where the change is.
+        let free = !self.state.playing || !self.state.following;
+        if free
             && !changed.contains(&self.state.pattern)
             && let Some(&first) = changed.first()
         {
-            self.choose_pattern(first);
+            self.show_pattern(first);
         }
         changed.retain(|&pattern| pattern != self.state.pattern);
         self.changed_unseen.append(&mut changed);
@@ -580,8 +631,8 @@ impl Controller {
 
     fn play_by_hand(&mut self, track: usize, velocity: u8) {
         assert!(track < TRACKS, "no track {track}");
-        let recorded = self.state.recording && self.state.playing;
-        let step = recorded.then(|| self.nearest_step());
+        let recorded_in = self.state.playing_pattern.filter(|_| self.state.recording);
+        let step = recorded_in.map(|playing| self.nearest_step(playing));
         self.send(Command::PlayVoice {
             track,
             velocity,
@@ -601,13 +652,14 @@ impl Controller {
         });
     }
 
-    /// The step whose start is nearest in time to what is being heard.
-    fn nearest_step(&self) -> RunStep {
+    /// The step whose start is nearest in time to what is being heard, which is
+    /// the pattern `playing`.
+    fn nearest_step(&self, playing: usize) -> RunStep {
         // Before the first step is heard, that is the only one near.
         let Some(latest) = self.heard_step else {
             return RunStep {
                 number: 0,
-                pattern: self.state.pattern,
+                pattern: playing,
                 pattern_start: 0,
             };
         };
@@ -648,9 +700,14 @@ impl Controller {
         // one of the old project's was playing.
         self.project += 1;
         self.chosen = FIRST_PATTERN;
-        self.show_pattern(FIRST_PATTERN);
         for started in self.coming_steps.iter_mut().chain(&mut self.heard_step) {
             started.step.pattern = FIRST_PATTERN;
+        }
+        self.state.following = true;
+        if self.state.playing {
+            self.hear_pattern(FIRST_PATTERN);
+        } else {
+            self.show_pattern(FIRST_PATTERN);
         }
         self.changed_unseen.clear();
         self.send(Command::StartProject {
