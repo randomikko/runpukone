@@ -19,7 +19,7 @@ Runpukone, a standalone drum machine for Apple Silicon Macs. It opens with a dem
 3. As a beat maker, I want playback to start from step 1, so that I always know where the beat begins.
 4. As a beat maker, I want to see which step each track is playing, so that I can follow tracks of different lengths.
 5. As a beat maker, I want drums to ring out naturally when I stop, so that stopping doesn't click.
-6. As a beat maker, I want to set the tempo from 40 to 240 BPM while playing, so that I can find the right feel.
+6. As a beat maker, I want to set the tempo from 10 to 400 BPM while playing, so that I can find the right feel.
 7. As a beat maker, I want to add swing, so that the beat doesn't feel mechanical.
 8. As a beat maker, I want steady timing with no clicks or dropouts while I use the interface, so that I can trust what I hear.
 
