@@ -4,6 +4,7 @@
 //! with the interface and takes [`Action`]s. The [`Renderer`] lives in the
 //! audio callback and produces sound.
 
+mod autosave;
 mod controller;
 mod demo;
 mod drive;
@@ -18,10 +19,12 @@ mod pattern;
 mod project;
 mod project_file;
 mod random;
+mod recovery;
 mod renderer;
 mod sequencer;
 mod voices;
 
+pub use autosave::Autosave;
 pub use controller::{Action, Controller, State};
 pub use effects::{DRIVE_RANGE, Effects};
 pub use kit::{Kit, Knob};
@@ -31,6 +34,7 @@ pub use mixer::Silencing;
 pub use pattern::{Pattern, Step, Track};
 pub use project::Project;
 pub use project_file::OpenError;
+pub use recovery::{Leftover, Work};
 pub use renderer::Renderer;
 
 pub const STEPS: usize = 16;

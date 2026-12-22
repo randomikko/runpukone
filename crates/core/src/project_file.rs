@@ -80,7 +80,7 @@ impl From<serde_json::Error> for OpenError {
 
 impl Project {
     /// The contents of a project file.
-    fn to_json(&self) -> Vec<u8> {
+    pub(crate) fn to_json(&self) -> Vec<u8> {
         let file = File {
             version: VERSION,
             tempo: self.tempo,
@@ -99,7 +99,7 @@ impl Project {
     }
 
     /// Checks everything, so that whatever comes out is safe to play.
-    fn from_json(json: &[u8]) -> Result<Self, OpenError> {
+    pub(crate) fn from_json(json: &[u8]) -> Result<Self, OpenError> {
         // The version comes first, because anything else may have changed in a
         // newer one.
         let Header { version } = serde_json::from_slice(json)?;
@@ -146,33 +146,38 @@ impl Project {
         })
     }
 
-    /// Writes a new file beside the old one and then puts it in its place, so
-    /// that the old one survives if anything goes wrong.
+    /// If this fails, a file that was there before is still there as it was.
     pub fn write(&self, path: &Path) -> io::Result<()> {
-        // Replaces the file that a link points to, not the link.
-        let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        let old_permissions = fs::metadata(path).map(|old| old.permissions()).ok();
-        if old_permissions.as_ref().is_some_and(|old| old.readonly()) {
-            let denied = io::ErrorKind::PermissionDenied;
-            return Err(io::Error::new(denied, "the file is locked"));
-        }
-        let folder = path.parent().filter(|path| !path.as_os_str().is_empty());
-        let mut file = tempfile::Builder::new()
-            .prefix(".runpukone-")
-            .permissions(fs::Permissions::from_mode(0o666))
-            .tempfile_in(folder.unwrap_or(Path::new(".")))?;
-        file.write_all(&self.to_json())?;
-        if let Some(permissions) = old_permissions {
-            file.as_file().set_permissions(permissions)?;
-        }
-        file.as_file().sync_all()?;
-        file.persist(path)?;
-        Ok(())
+        replace(path, &self.to_json())
     }
 
     pub fn read(path: &Path) -> Result<Self, OpenError> {
         Self::from_json(&fs::read(path).map_err(OpenError::Unreadable)?)
     }
+}
+
+/// Writes a new file beside the old one and then puts it in its place, so
+/// that the old one survives if anything goes wrong.
+pub(crate) fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
+    // Replaces the file that a link points to, not the link.
+    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let old_permissions = fs::metadata(path).map(|old| old.permissions()).ok();
+    if old_permissions.as_ref().is_some_and(|old| old.readonly()) {
+        let denied = io::ErrorKind::PermissionDenied;
+        return Err(io::Error::new(denied, "the file is locked"));
+    }
+    let folder = path.parent().filter(|path| !path.as_os_str().is_empty());
+    let mut file = tempfile::Builder::new()
+        .prefix(".runpukone-")
+        .permissions(fs::Permissions::from_mode(0o666))
+        .tempfile_in(folder.unwrap_or(Path::new(".")))?;
+    file.write_all(contents)?;
+    if let Some(permissions) = old_permissions {
+        file.as_file().set_permissions(permissions)?;
+    }
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
 }
 
 /// NaN is outside every range.

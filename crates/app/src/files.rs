@@ -1,11 +1,12 @@
-//! Saves, opens and starts projects, and warns before unsaved changes are lost.
+//! Saves, opens and starts projects, warns before unsaved changes are lost, and
+//! offers them back after a crash.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{self, Poll, Wake, Waker};
 
 use eframe::egui::{self, Key, Modifiers, RichText, ViewportCommand, vec2};
-use runpukone_core::Controller;
+use runpukone_core::{Autosave, Controller};
 
 use crate::dialogs::{self, Choice};
 use crate::ui::{ACCENT, PANEL, PLAYHEAD};
@@ -30,6 +31,7 @@ pub struct Files {
     message: Option<Message>,
     /// Whether the window may close even if there are unsaved changes.
     quitting: bool,
+    autosave: Autosave,
 }
 
 enum Purpose {
@@ -44,6 +46,8 @@ enum Purpose {
 enum Message {
     /// Unsaved changes would be lost by the request.
     Unsaved(Request),
+    /// A crash has left work that can be restored.
+    Leftover,
     Problem {
         title: String,
         details: String,
@@ -54,18 +58,51 @@ enum Message {
 enum Answer {
     Save,
     DontSave,
+    Restore,
+    Discard,
     Dismiss,
 }
 
 impl Files {
     /// For the demo beat, which has no file.
-    pub fn new() -> Self {
-        Self {
+    pub fn new(autosave: Autosave) -> Self {
+        let mut files = Self {
             path: None,
             placeholder: "Demo beat",
             dialog: None,
             message: None,
             quitting: false,
+            autosave,
+        };
+        files.ask_about_crash();
+        files
+    }
+
+    /// Keeps the copy of unsaved work up to date.
+    pub fn autosave(&mut self, controller: &Controller) {
+        self.autosave.follow(controller, self.path.as_deref());
+    }
+
+    /// Why unsaved work wouldn't survive a crash at the moment, if it wouldn't.
+    pub fn autosave_problem(&self) -> Option<String> {
+        let problem = self.autosave.problem()?;
+        Some(format!("Autosave isn't working: {problem}"))
+    }
+
+    /// To be called when the app is quitting normally.
+    pub fn finish(&mut self) {
+        self.autosave.finish();
+    }
+
+    /// Offers work left by a crash, or says that it can't be offered.
+    fn ask_about_crash(&mut self) {
+        if self.autosave.leftover().is_some() {
+            self.message = Some(Message::Leftover);
+        } else if let Some(details) = self.autosave.take_lost() {
+            self.message = Some(Message::Problem {
+                title: "Some unsaved work can't be restored".into(),
+                details,
+            });
         }
     }
 
@@ -241,6 +278,33 @@ impl Files {
     ) {
         let (title, details, buttons): (_, _, &[_]) = match &self.message {
             None => return,
+            Some(Message::Leftover) => {
+                let Some(leftover) = self.autosave.leftover() else {
+                    return;
+                };
+                let (title, details) = match &leftover.work.path {
+                    None => (
+                        "Restore the beat you hadn't saved?".into(),
+                        "Runpukone didn't quit normally while you were working on it.",
+                    ),
+                    Some(path) => (
+                        format!("Restore the unsaved changes to “{}”?", name_of(path)),
+                        if leftover.outdated {
+                            "Runpukone didn't quit normally. The file has been saved again \
+                             since then, and saving the restored beat would replace that."
+                        } else {
+                            "Runpukone didn't quit normally. The file itself stays as it is \
+                             until you save."
+                        },
+                    ),
+                };
+                let buttons = &[
+                    ("Restore", Answer::Restore),
+                    ("Discard", Answer::Discard),
+                    ("Later", Answer::Dismiss),
+                ];
+                (title, details, buttons)
+            }
             Some(Message::Unsaved(_)) => (
                 format!("Save the changes to “{}”?", self.name()),
                 "They will be lost if you don't save them.",
@@ -286,13 +350,25 @@ impl Files {
                 });
             });
         let Some(answer) = answer else { return };
-        if let (Some(Message::Unsaved(request)), Answer::Save | Answer::DontSave) =
-            (self.message.take(), answer)
-        {
-            match answer {
-                Answer::Save => self.save(Some(request), controller, ctx, frame),
-                _ => self.carry_out(request, controller, ctx, frame),
+        match (self.message.take(), answer) {
+            (Some(Message::Unsaved(request)), Answer::Save) => {
+                self.save(Some(request), controller, ctx, frame);
             }
+            (Some(Message::Unsaved(request)), Answer::DontSave) => {
+                self.carry_out(request, controller, ctx, frame);
+            }
+            (Some(Message::Leftover), answer) => {
+                match answer {
+                    Answer::Restore => {
+                        self.path = self.autosave.restore(controller);
+                        self.placeholder = "Recovered beat";
+                    }
+                    Answer::Discard => self.autosave.discard(),
+                    _ => self.autosave.postpone(),
+                }
+                self.ask_about_crash();
+            }
+            _ => {}
         }
         ctx.request_repaint();
     }

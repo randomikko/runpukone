@@ -3,7 +3,7 @@
 mod common;
 use common::Rig;
 use runpukone_core::Action::*;
-use runpukone_core::{Knob, PATTERNS};
+use runpukone_core::{Autosave, Knob, PATTERNS};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -60,6 +60,8 @@ fn rendering_neither_allocates_nor_frees_memory() {
     let mut rig = Rig::new(48_000.0);
     let (mut left, mut right) = (vec![0.0; 512], vec![0.0; 512]);
     rig.all_steps().act(Play);
+    let folder = tempfile::tempdir().unwrap();
+    let mut autosave = Autosave::start(folder.path(), || ());
     let mut count = 0;
     for i in 0..2000 {
         // Reports are left unread, so this covers a full queue as well.
@@ -106,6 +108,12 @@ fn rendering_neither_allocates_nor_frees_memory() {
         match i % 100 {
             0 => rig.controller.new_project(),
             10 => rig.controller.load_demo(),
+            // As after a crash.
+            20 => {
+                drop(autosave);
+                autosave = Autosave::start(folder.path(), || ());
+                autosave.restore(&mut rig.controller);
+            }
             _ => {}
         }
         rig.act(Undo).act(Undo).act(Redo);
@@ -117,6 +125,7 @@ fn rendering_neither_allocates_nor_frees_memory() {
                 }
             }
         }
+        autosave.follow(&rig.controller, None);
         let before = COUNT.get();
         rig.renderer.render(&mut left, &mut right);
         count += COUNT.get() - before;
