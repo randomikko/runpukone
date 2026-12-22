@@ -24,8 +24,8 @@
 Choose a pattern with the 16 buttons above the grid. The lit one is shown and playing, and the outlined one is queued.
 
 - While playing, the grid always shows and edits the pattern being heard, not the queued one. It changes when the switch is heard, not when it is rendered. A pattern that isn't playing can be edited only while stopped. (Ticket 16 changed this: with "Edit" chosen, the grid stays on another pattern.)
-- Choosing the playing pattern cancels the queued one. With nothing queued it does nothing, so tracks of other lengths drift on. If the switch has already been rendered it can't be taken back, and the pattern chosen comes at the end of the next bar.
-- Stopping, or playing from the start, goes to the queued pattern at once.
+- Choosing the playing pattern cancels the queued one. With nothing queued it does nothing, so tracks of other lengths drift on. If the switch has already been rendered it can't be taken back, and the pattern chosen comes at the end of the next bar. Until the switch is heard, the pattern that it brings is the one shown as queued.
+- Stopping, or playing from the start, goes to the pattern chosen last at once.
 - Undo while stopped shows the pattern that it changes. While playing the grid stays, and "Undo changed pattern 3" is shown next to the buttons for 5 seconds.
 - Opening or creating a project shows its pattern 1. If a beat is playing, it carries on in that pattern from the same place in the bar, and a ratchet under way ends.
 - Files saved before this ticket open with patterns 2 to 16 empty.

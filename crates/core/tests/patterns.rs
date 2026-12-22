@@ -221,7 +221,7 @@ fn the_shown_pattern_is_the_one_being_heard_and_not_the_one_being_rendered() {
 
     // Too late to take the switch back, so the pattern chosen comes after it.
     rig.act(ChoosePattern(KICK));
-    assert_eq!(patterns(&rig), (KICK, None));
+    assert_eq!(patterns(&rig), (KICK, Some(SNARE)));
     rig.render(1000);
     assert_eq!(patterns(&rig), (SNARE, Some(KICK)));
     rig.render(97_000);
@@ -229,6 +229,134 @@ fn the_shown_pattern_is_the_one_being_heard_and_not_the_one_being_rendered() {
     let first_steps: Vec<_> = bars(&rig).into_iter().filter(|hit| hit.1 != 7).collect();
     let expected = [(0, KICK), (96_000, SNARE), (192_000, KICK)];
     assert_eq!(first_steps, expected);
+}
+
+#[test]
+fn a_pattern_chosen_right_after_play_waits_for_the_end_of_the_bar_too() {
+    let mut rig = one_voice_each();
+    rig.act(Play).act(ChoosePattern(SNARE));
+    assert_eq!(patterns(&rig), (KICK, Some(SNARE)));
+    rig.render(97_000);
+    assert_eq!(bars(&rig), [(0, KICK), (96_000, SNARE)]);
+}
+
+#[test]
+fn a_choice_too_late_for_the_bar_line_comes_after_the_switch_that_is_on_its_way() {
+    // From built-in speakers to longer than a bar.
+    for latency in [500, 9600, 100_000] {
+        for (chosen, then) in [(TOM, Some(TOM)), (KICK, Some(KICK)), (SNARE, None)] {
+            let mut rig = one_voice_each();
+            rig.latency = latency;
+            rig.act(Play).render(90_000).act(ChoosePattern(SNARE));
+            // The bar line, on frame 96 000, is heard 200 frames from now.
+            rig.render(95_800 + latency - 90_000);
+            rig.act(ChoosePattern(chosen));
+            let name = format!("{chosen} chosen with a latency of {latency}");
+            assert_eq!(patterns(&rig), (KICK, Some(SNARE)), "{name}");
+            rig.render(1000);
+            assert_eq!(patterns(&rig), (SNARE, then), "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_choice_counts_a_switch_that_was_rendered_a_moment_ago() {
+    let mut rig = one_voice_each();
+    rig.latency = 1000;
+    rig.act(Play).render(95_000).act(ChoosePattern(SNARE));
+    // The interface hasn't been told of this yet.
+    rig.renderer.render(&mut [0.0; 1500], &mut [0.0; 1500]);
+    rig.act(ChoosePattern(TOM));
+    assert_eq!(patterns(&rig), (KICK, Some(SNARE)));
+}
+
+/// Checks at every moment from now on that the state says what is really heard,
+/// and what is heard after it. Every step of pattern 1 must have a kick, of
+/// pattern 2 a snare, and so on.
+fn assert_state_is_true(rig: &mut Rig, name: &str) {
+    let mut states = vec![];
+    // Far enough for whatever is queued to be heard.
+    let mut state_now = |rig: &Rig| {
+        let state = rig.controller.state();
+        let heard = rig.left.len().saturating_sub(rig.latency) as u64;
+        states.push((heard, state.playing_pattern.unwrap(), state.queued));
+    };
+    state_now(rig);
+    for _ in 0..(rig.latency + 4 * 28_800) / 500 {
+        rig.render(500);
+        state_now(rig);
+    }
+    let heard = bars(rig);
+    for (now, playing, queued) in states {
+        let coming = heard.partition_point(|hit| hit.0 <= now);
+        // Until the first hit is heard, that is the one being waited for.
+        let (first, after) = heard[coming.saturating_sub(1)..].split_first().unwrap();
+        let next = after
+            .iter()
+            .map(|hit| hit.1)
+            .find(|&track| track != first.1);
+        assert_eq!((playing, queued), (first.1, next), "{name}, {now} heard");
+    }
+}
+
+#[test]
+fn what_plays_and_what_is_queued_are_always_what_is_really_heard() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("beat");
+    let new_rig = |latency| {
+        let mut rig = Rig::with_block(48_000.0, 500);
+        rig.latency = latency;
+        for track in 0..8 {
+            rig.act(ChoosePattern(track));
+            rig.track_steps(track, &(0..16).collect::<Vec<_>>());
+        }
+        // The fastest tempo, at which a bar lasts 28 800 frames.
+        rig.act(SetTempo(400.0)).act(ChoosePattern(0));
+        rig
+    };
+    new_rig(0).controller.save(&path).unwrap();
+    let mut random = 1u32;
+    let mut roll = |sides: usize| {
+        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (random >> 16) as usize % sides
+    };
+    for round in 0..200 {
+        let latency = [100, 480, 9600, 40_000][round % 4];
+        let mut rig = new_rig(latency);
+        rig.act(Play);
+        let mut name = format!("round {round}, latency {latency}");
+        for _ in 0..1 + roll(6) {
+            // Some choices are made in the same moment.
+            if roll(3) > 0 {
+                rig.render(500 * roll(80));
+            }
+            let action = match roll(12) {
+                0 => Play,
+                1 => Stop,
+                2 => ShowPattern(roll(8)),
+                3 => FollowPlayback,
+                4 => {
+                    rig.controller.open(&path).unwrap();
+                    // What is still to be heard of the old one is left out.
+                    rig.hits.clear();
+                    name += ", Open";
+                    continue;
+                }
+                _ => ChoosePattern(roll(3)),
+            };
+            name += &format!(", {} {action:?}", rig.left.len());
+            rig.act(action);
+            if matches!(action, Stop) {
+                let state = rig.controller.state();
+                assert_eq!((state.playing_pattern, state.queued), (None, None));
+                rig.act(Play);
+            }
+            if matches!(action, Play | Stop) {
+                rig.hits.clear();
+            }
+        }
+        assert_state_is_true(&mut rig, &name);
+    }
 }
 
 #[test]

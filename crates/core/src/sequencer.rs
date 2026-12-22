@@ -197,7 +197,8 @@ impl Sequencer {
     /// its steps each track is on.
     ///
     /// The first step of a bar is where the pattern changes, if another has been
-    /// chosen. All that the old one had left to play has been played by then.
+    /// chosen, but not at the start of the run, where no bar has ended. All that
+    /// the old one had left to play has been played by then.
     pub fn advance(&mut self) -> Option<(RunStep, [usize; TRACKS])> {
         let tick = self.next_tick;
         self.next_tick += 1;
@@ -208,7 +209,8 @@ impl Sequencer {
         if number.is_multiple_of(2) {
             self.swing_now = self.swing;
         }
-        if number.is_multiple_of(STEPS as u64) && self.chosen != self.pattern {
+        let bar_ended = number > 0 && number.is_multiple_of(STEPS as u64);
+        if bar_ended && self.chosen != self.pattern {
             self.pattern = self.chosen;
             self.pattern_start = number;
         }

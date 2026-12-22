@@ -25,9 +25,9 @@ const FIRST_PATTERN: usize = 0;
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
     /// Starts from step 1. While stopped, it starts the pattern that is shown,
-    /// and while playing, the one that is queued, if any.
+    /// and while playing, the one that was chosen last.
     Play,
-    /// While following playback, goes to the pattern that is queued, if any.
+    /// While following playback, goes to the pattern that was chosen last.
     /// Otherwise the shown pattern stays, and is the one that plays next.
     Stop,
     /// Beats per minute, kept within [`TEMPO_RANGE`].
@@ -36,7 +36,8 @@ pub enum Action {
     SetSwing(f64),
     /// Chooses a pattern, counted from 0. While playing, it is queued and starts
     /// at the end of the bar, and choosing the one that is playing cancels
-    /// whichever was queued. While stopped, it is shown at once.
+    /// whichever was queued. If the audio has already been rendered past the end
+    /// of the bar, it starts a bar later. While stopped, it is shown at once.
     ChoosePattern(usize),
     /// Shows a pattern, counted from 0, so that it can be edited, and leaves
     /// playback and the queued pattern alone. The grid then stays on it,
@@ -185,8 +186,8 @@ pub struct Controller {
     run: u64,
     /// Counts the projects that have been opened or started.
     project: u64,
-    /// The latest pattern to have been chosen: the one that is shown, or the one
-    /// that is queued.
+    /// The latest pattern to have been chosen: the one that is shown, or one that
+    /// is still to be heard.
     chosen: usize,
     changed_unseen: Vec<usize>,
     state: State,
@@ -444,6 +445,21 @@ impl Controller {
     /// coming out of the speakers, which trails what has been rendered.
     pub fn update(&mut self, heard: u64) {
         self.send_waiting();
+        self.take_reports();
+        self.heard = heard;
+        while let Some(&started) = self.coming_steps.front()
+            && started.frame <= heard
+        {
+            self.heard_step = Some(started);
+            self.hear_pattern(started.step.pattern);
+            self.coming_steps.pop_front();
+        }
+        self.state.queued = self.next_pattern();
+        self.heard_hits.update(heard);
+    }
+
+    /// Takes in what the renderer has done so far, heard or not.
+    fn take_reports(&mut self) {
         while let Ok(report) = self.reports.pop() {
             match report {
                 Report::StepStarted {
@@ -491,15 +507,6 @@ impl Controller {
                 }
             }
         }
-        self.heard = heard;
-        while let Some(&started) = self.coming_steps.front()
-            && started.frame <= heard
-        {
-            self.heard_step = Some(started);
-            self.hear_pattern(started.step.pattern);
-            self.coming_steps.pop_front();
-        }
-        self.heard_hits.update(heard);
     }
 
     /// The patterns that undo and redo have changed since the last call, apart
@@ -591,10 +598,12 @@ impl Controller {
     }
 
     fn choose_pattern(&mut self, pattern: usize) {
-        if let Some(playing) = self.state.playing_pattern {
+        if self.state.playing {
             self.chosen = pattern;
             self.send(Command::ChoosePattern(pattern));
-            self.hear_pattern(playing);
+            // The end of the bar may have been rendered since the last update.
+            self.take_reports();
+            self.state.queued = self.next_pattern();
         } else {
             self.show_pattern(pattern);
         }
@@ -609,15 +618,24 @@ impl Controller {
         self.show_playheads();
     }
 
-    /// Takes in which pattern is being heard. If it isn't the one chosen, that
-    /// one is still to come.
+    /// Takes in which pattern is being heard.
     fn hear_pattern(&mut self, pattern: usize) {
         self.state.playing_pattern = Some(pattern);
-        self.state.queued = (self.chosen != pattern).then_some(self.chosen);
+        self.state.queued = self.next_pattern();
         if self.state.following {
             self.state.pattern = pattern;
         }
         self.show_playheads();
+    }
+
+    /// The pattern that is heard after the playing one, if another is coming. A
+    /// switch that has been rendered can't be taken back, so the latest choice
+    /// comes only after it.
+    fn next_pattern(&self) -> Option<usize> {
+        let playing = self.state.playing_pattern?;
+        let rendered = self.coming_steps.iter().map(|coming| coming.step.pattern);
+        let mut coming = rendered.chain([self.chosen]);
+        coming.find(|&pattern| pattern != playing)
     }
 
     fn show_playheads(&mut self) {

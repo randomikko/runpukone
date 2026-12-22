@@ -69,7 +69,6 @@ fn rendering_neither_allocates_nor_frees_memory() {
     let mut autosave = Autosave::start(folder.path(), || ());
     let mut count = 0;
     for i in 0..2000 {
-        // Reports are left unread, so this covers a full queue as well.
         rig.act(SetTempo(10.0 + (i * 7 % 391) as f64))
             .act(ToggleStep {
                 track: i % 8,
@@ -155,6 +154,14 @@ fn rendering_neither_allocates_nor_frees_memory() {
             }
         }
         autosave.follow(&rig.controller, None);
+        let before = COUNT.get();
+        rig.renderer.render(&mut left, &mut right);
+        count += COUNT.get() - before;
+    }
+    // And with nobody reading the reports, until the queue for them is full.
+    rig.controller.load_demo();
+    rig.act(SetTempo(400.0)).act(Play);
+    for _ in 0..20_000 {
         let before = COUNT.get();
         rig.renderer.render(&mut left, &mut right);
         count += COUNT.get() - before;

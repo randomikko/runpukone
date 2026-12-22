@@ -49,7 +49,9 @@ impl App {
             _ => {}
         }
         if let Some(queued) = state.queued {
-            ui.label(format!("Pattern {} plays from the next bar", queued + 1));
+            // Not "from the next bar": with a long latency, a bar that is still to
+            // be heard may have been rendered already.
+            ui.label(format!("Pattern {} plays next", queued + 1));
         }
         self.show_notice(ui);
     }
