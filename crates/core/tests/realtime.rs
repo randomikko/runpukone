@@ -28,6 +28,31 @@ unsafe impl GlobalAlloc for Counting {
 static ALLOCATOR: Counting = Counting;
 
 #[test]
+fn recording_neither_allocates_nor_frees_memory_while_rendering() {
+    let mut rig = Rig::new(48_000.0);
+    let (mut left, mut right) = (vec![0.0; 512], vec![0.0; 512]);
+    rig.act(ToggleRecording).act(Play);
+    let mut count = 0;
+    for i in 0..2000 {
+        // The reports are read, so hits snap both back and forward.
+        rig.controller.update(i as u64 * 512);
+        match i % 9 {
+            8 => rig.act(SetTempo(100.0 + (i % 100) as f64)),
+            track if i % 2 == 0 => rig.act(PlayVoice { track }),
+            track => rig.act(PlayAccent { track }),
+        };
+        if i % 100 == 99 {
+            rig.act(Undo);
+        }
+        let before = COUNT.get();
+        rig.renderer.render(&mut left, &mut right);
+        count += COUNT.get() - before;
+    }
+    assert!(rig.controller.state().recording);
+    assert_eq!(count, 0);
+}
+
+#[test]
 fn rendering_neither_allocates_nor_frees_memory() {
     let mut rig = Rig::new(48_000.0);
     let (mut left, mut right) = (vec![0.0; 512], vec![0.0; 512]);
@@ -53,6 +78,7 @@ fn rendering_neither_allocates_nor_frees_memory() {
             rig.act(ToggleSolo { track: i / 7 % 8 });
         }
         rig.act(SetSwing(50.0 + (i % 26) as f64))
+            .act(SetDrive([0.0, 30.0, 100.0][i / 3 % 3]))
             .act(SetVelocity {
                 track: i % 8,
                 step: i % 16,

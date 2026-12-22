@@ -1,5 +1,6 @@
 //! Draws the core's state and turns clicks and keys into actions.
 
+use std::ops::RangeInclusive;
 use std::path::Path;
 
 use eframe::egui::{
@@ -7,7 +8,7 @@ use eframe::egui::{
     Role, Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 use runpukone_core::{
-    Action, Autosave, Controller, Knob, STEPS, SWING_RANGE, Step, TEMPO_RANGE, TRACKS,
+    Action, Autosave, Controller, DRIVE_RANGE, Knob, STEPS, SWING_RANGE, Step, TEMPO_RANGE, TRACKS,
     VELOCITY_RANGE,
 };
 
@@ -181,9 +182,13 @@ impl App {
         if space_pressed(ui) {
             self.toggle_play();
         }
-        for key in keys_pressed(ui) {
+        for (key, shift) in keys_pressed(ui) {
             if let Some(track) = VOICES.iter().position(|(_, voice_key)| *voice_key == key) {
-                self.controller.apply(Action::PlayVoice { track });
+                self.controller.apply(if shift {
+                    Action::PlayAccent { track }
+                } else {
+                    Action::PlayVoice { track }
+                });
             }
             // Digits may also be on their way to a number being typed.
             if let Some(track) = SELECT_KEYS.iter().position(|select_key| *select_key == key)
@@ -215,6 +220,7 @@ impl App {
             {
                 self.toggle_play();
             }
+            self.record_button(ui);
             ui.add_space(16.0);
             let mut tempo = self.controller.state().project.tempo;
             let slider = egui::Slider::new(&mut tempo, TEMPO_RANGE)
@@ -247,6 +253,30 @@ impl App {
                 ui.add(egui::Label::new(problem).truncate());
             }
         });
+    }
+
+    /// Lit up while recording is on.
+    fn record_button(&mut self, ui: &mut Ui) {
+        let on = self.controller.state().recording;
+        let (rect, response) = ui.allocate_exact_size(vec2(88.0, 28.0), Sense::click());
+        if response.clicked() {
+            self.controller.apply(Action::ToggleRecording);
+        }
+        response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, "Record"));
+        let (fill, dot, text) = match on {
+            true => (ACCENT, PANEL, PANEL),
+            false => (STEP_OFF, ACCENT, TEXT),
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, 4.0, fill);
+        painter.circle_filled(rect.left_center() + vec2(16.0, 0.0), 5.0, dot);
+        painter.text(
+            rect.left_center() + vec2(28.0, 0.0),
+            Align2::LEFT_CENTER,
+            "Record",
+            FontId::proportional(14.0),
+            text,
+        );
     }
 
     fn track(&mut self, ui: &mut Ui, track: usize) {
@@ -356,6 +386,23 @@ impl App {
                 }
             });
         });
+    }
+
+    /// The knobs of the whole beat, at the right.
+    fn master_knobs(&mut self, ui: &mut Ui) {
+        let dial = Dial {
+            name: "Master drive",
+            label: "Master drive",
+            range: DRIVE_RANGE,
+            default: 0.0,
+            show: &|value| value.round().to_string(),
+        };
+        let drive = self.controller.state().project.effects.drive;
+        let right = egui::Layout::right_to_left(Align::Center);
+        let turned = ui.with_layout(right, |ui| turn_dial(ui, &dial, drive));
+        if let Some(drive) = turned.inner {
+            self.controller.apply(Action::SetDrive(drive));
+        }
     }
 
     /// A press turns a step on at once, like a hardware pad. Dragging up or
@@ -473,7 +520,10 @@ impl eframe::App for App {
                     self.track(ui, track);
                 }
                 ui.add_space(16.0);
-                self.knobs(ui);
+                ui.horizontal(|ui| {
+                    self.knobs(ui);
+                    self.master_knobs(ui);
+                });
             });
         let lost_focus = |input: &egui::InputState| {
             let mut events = input.events.iter();
@@ -587,24 +637,46 @@ fn draw_switch(ui: &Ui, rect: Rect, letter: &str, on: bool) {
 
 const KNOB_SIZE: Vec2 = vec2(92.0, 100.0);
 
+/// What a knob shows and how far it turns.
+struct Dial<'a> {
+    name: &'a str,
+    /// Its full name, for screen readers.
+    label: &'a str,
+    range: RangeInclusive<f64>,
+    default: f64,
+    show: &'a dyn Fn(f64) -> String,
+}
+
+/// A knob of a voice: see [`turn_dial`].
+fn turn_knob(ui: &mut Ui, voice: &str, knob: Knob, value: f64) -> Option<f64> {
+    let name = knob_name(knob);
+    let dial = Dial {
+        name,
+        label: &format!("{voice} {name}"),
+        range: knob.range(),
+        default: knob.default(),
+        show: &|value| knob_value(knob, value),
+    };
+    turn_dial(ui, &dial, value)
+}
+
 /// Draws a knob and returns its new value if it was turned: by dragging up or
 /// down, or by double-clicking to go back to the default.
-fn turn_knob(ui: &mut Ui, voice: &str, knob: Knob, value: f64) -> Option<f64> {
+fn turn_dial(ui: &mut Ui, dial: &Dial, value: f64) -> Option<f64> {
     /// How far to drag from one end of the range to the other.
     const TRAVEL: f64 = 160.0;
     const RADIUS: f32 = 24.0;
-    let (min, max) = knob.range().into_inner();
+    let (min, max) = dial.range.clone().into_inner();
     let (rect, response) = ui.allocate_exact_size(KNOB_SIZE, Sense::click_and_drag());
     let response = response.on_hover_cursor(egui::CursorIcon::ResizeVertical);
     let turned = if response.double_clicked() {
-        Some(knob.default())
+        Some(dial.default)
     } else {
         let dragged = -f64::from(response.drag_delta().y) / TRAVEL * (max - min);
         (dragged != 0.0).then(|| (value + dragged).clamp(min, max))
     };
     let value = turned.unwrap_or(value);
-    let name = knob_name(knob);
-    response.widget_info(|| WidgetInfo::slider(true, value, format!("{voice} {name}")));
+    response.widget_info(|| WidgetInfo::slider(true, value, dial.label));
 
     let painter = ui.painter();
     let center = rect.center();
@@ -612,14 +684,14 @@ fn turn_knob(ui: &mut Ui, voice: &str, knob: Knob, value: f64) -> Option<f64> {
     painter.text(
         rect.center_top(),
         Align2::CENTER_TOP,
-        name,
+        dial.name,
         font.clone(),
         TEXT_DIM,
     );
     painter.text(
         rect.center_bottom(),
         Align2::CENTER_BOTTOM,
-        knob_value(knob, value),
+        (dial.show)(value),
         font,
         TEXT,
     );
@@ -747,9 +819,9 @@ fn undo_keys_pressed(ui: &Ui) -> Vec<Action> {
     })
 }
 
-/// The keys that have just gone down. Holding a key counts once, and shortcuts
+/// The keys that have just gone down, and whether Shift was held. Holding a key counts once, and shortcuts
 /// such as Cmd+S don't count.
-fn keys_pressed(ui: &Ui) -> Vec<Key> {
+fn keys_pressed(ui: &Ui) -> Vec<(Key, bool)> {
     ui.input(|input| {
         let pressed = |event: &egui::Event| match event {
             egui::Event::Key {
@@ -758,7 +830,9 @@ fn keys_pressed(ui: &Ui) -> Vec<Key> {
                 repeat: false,
                 modifiers,
                 ..
-            } if !(modifiers.command || modifiers.ctrl || modifiers.alt) => Some(*key),
+            } if !(modifiers.command || modifiers.ctrl || modifiers.alt) => {
+                Some((*key, modifiers.shift))
+            }
             _ => None,
         };
         input.events.iter().filter_map(pressed).collect()

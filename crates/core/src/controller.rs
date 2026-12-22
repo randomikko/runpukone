@@ -5,13 +5,16 @@ use std::path::Path;
 use rtrb::{Consumer, Producer};
 
 use crate::demo;
+use crate::effects::{DRIVE_RANGE, Effects};
 use crate::history::History;
 use crate::kit::Knob;
 use crate::messages::{Command, Hit, Report};
 use crate::pattern::Step;
 use crate::project::Project;
 use crate::project_file::OpenError;
-use crate::{STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE};
+use crate::{
+    ACCENT_VELOCITY, DEFAULT_VELOCITY, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+};
 
 /// Everything a person can do to the drum machine.
 #[derive(Clone, Copy, Debug)]
@@ -39,9 +42,23 @@ pub enum Action {
         length: usize,
     },
     /// Plays a track's voice right away, whether or not the pattern is playing.
+    ///
+    /// If it is playing and recording is on, the hit is also recorded on the
+    /// step nearest to what is being heard. It replaces the velocity of a step
+    /// that is already on.
     PlayVoice {
         track: usize,
     },
+    /// The same with the velocity of an accent.
+    PlayAccent {
+        track: usize,
+    },
+    /// Turns recording on or off. Also possible while stopped, to record from
+    /// the start. [`Action::Stop`] turns it off.
+    ///
+    /// Undo treats everything done while recording and playing, a take, as one
+    /// edit.
+    ToggleRecording,
     /// Turns a knob that the track's voice has, within [`Knob::range`].
     SetKnob {
         track: usize,
@@ -54,12 +71,15 @@ pub enum Action {
     ToggleSolo {
         track: usize,
     },
+    /// Distortion of the whole beat, kept within [`DRIVE_RANGE`].
+    SetDrive(f64),
     /// Starts an edit made of several actions, such as a drag. Undo treats
     /// everything up to [`Action::EndEdit`] as one edit. Edits don't nest:
     /// beginning another one ends this one.
     BeginEdit,
     EndEdit,
-    /// Takes back the latest edit to the project. Playback goes on.
+    /// Takes back the latest edit to the project. Playback goes on, and so does
+    /// recording: during a take this takes back what it has done so far.
     Undo,
     /// Brings back the latest edit that was undone, unless the project has been
     /// edited since.
@@ -70,9 +90,20 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub playing: bool,
+    /// Whether voices played by hand are recorded while playing.
+    pub recording: bool,
     pub project: Project,
     /// The step being heard right now on each track, while playing.
     pub playheads: Option<[usize; TRACKS]>,
+}
+
+/// A step that the renderer has started.
+#[derive(Clone, Copy)]
+struct StartedStep {
+    /// Counted from the start of the run, across bars.
+    number: u64,
+    frame: u64,
+    playheads: [usize; TRACKS],
 }
 
 /// The interface's half of the core.
@@ -82,9 +113,14 @@ pub struct Controller {
     unsent: VecDeque<Command>,
     reports: Consumer<Report>,
     hits: Vec<Hit>,
-    /// Steps that have been rendered but not heard yet: (frame, each
-    /// track's step).
-    coming_steps: VecDeque<(u64, [usize; TRACKS])>,
+    /// The latest step to have been heard in this run.
+    heard_step: Option<StartedStep>,
+    /// Steps that have been rendered but not heard yet.
+    coming_steps: VecDeque<StartedStep>,
+    /// When the first step that hasn't been rendered yet will start.
+    next_frame: u64,
+    /// The frame that was being heard at the latest update.
+    heard: u64,
     run: u64,
     state: State,
     /// The project as it was last saved, opened or started. Restored work has
@@ -100,10 +136,14 @@ impl Controller {
             unsent: VecDeque::new(),
             reports,
             hits: Vec::new(),
+            heard_step: None,
             coming_steps: VecDeque::new(),
+            next_frame: 0,
+            heard: 0,
             run: 0,
             state: State {
                 playing: false,
+                recording: false,
                 project: Project::default(),
                 playheads: None,
             },
@@ -127,6 +167,7 @@ impl Controller {
             Action::Stop => {
                 self.clear_playheads();
                 self.state.playing = false;
+                self.state.recording = false;
                 self.send(Command::Stop);
             }
             Action::SetTempo(bpm) => {
@@ -159,10 +200,9 @@ impl Controller {
                 self.state.project.pattern.tracks[track].length = length;
                 self.send(Command::SetTrackLength { track, length });
             }
-            Action::PlayVoice { track } => {
-                assert!(track < TRACKS, "no track {track}");
-                self.send(Command::PlayVoice { track });
-            }
+            Action::PlayVoice { track } => self.play_by_hand(track, DEFAULT_VELOCITY),
+            Action::PlayAccent { track } => self.play_by_hand(track, ACCENT_VELOCITY),
+            Action::ToggleRecording => self.state.recording = !self.state.recording,
             Action::SetKnob { track, knob, value } => {
                 assert!(
                     Knob::of(track).contains(&knob),
@@ -184,6 +224,13 @@ impl Controller {
                 self.state.project.silencing.soloed[track] = on;
                 self.send(Command::SetSolo { track, on });
             }
+            Action::SetDrive(drive) => {
+                if drive.is_finite() {
+                    let drive = drive.clamp(*DRIVE_RANGE.start(), *DRIVE_RANGE.end());
+                    self.state.project.effects.drive = drive;
+                    self.send(Command::SetDrive(drive));
+                }
+            }
             Action::BeginEdit => self.history.begin(&self.state.project),
             Action::EndEdit => self.history.end(&self.state.project),
             Action::Undo => {
@@ -197,6 +244,8 @@ impl Controller {
                 }
             }
         }
+        let taking = self.state.playing && self.state.recording;
+        self.history.set_taking(taking, &self.state.project);
         self.history.follow(&self.state.project);
     }
 
@@ -250,20 +299,34 @@ impl Controller {
             match report {
                 Report::StepStarted {
                     run,
+                    number,
                     frame,
+                    next_frame,
                     playheads,
                 } => {
                     if self.state.playing && run == self.run {
-                        self.coming_steps.push_back((frame, playheads));
+                        self.next_frame = next_frame;
+                        self.coming_steps.push_back(StartedStep {
+                            number,
+                            frame,
+                            playheads,
+                        });
+                    }
+                }
+                Report::NextStepMoved { run, next_frame } => {
+                    if run == self.run {
+                        self.next_frame = next_frame;
                     }
                 }
                 Report::Hit(hit) => self.hits.push(hit),
             }
         }
-        while let Some(&(frame, playheads)) = self.coming_steps.front()
-            && frame <= heard
+        self.heard = heard;
+        while let Some(&step) = self.coming_steps.front()
+            && step.frame <= heard
         {
-            self.state.playheads = Some(playheads);
+            self.heard_step = Some(step);
+            self.state.playheads = Some(step.playheads);
             self.coming_steps.pop_front();
         }
     }
@@ -284,12 +347,16 @@ impl Controller {
             pattern,
             kit,
             silencing,
+            effects: Effects { drive },
         } = project;
         if tempo != old.tempo {
             self.send(Command::SetTempo(tempo));
         }
         if swing != old.swing {
             self.send(Command::SetSwing(swing));
+        }
+        if drive != old.effects.drive {
+            self.send(Command::SetDrive(drive));
         }
         for track in 0..TRACKS {
             let (to, from) = (&pattern.tracks[track], &old.pattern.tracks[track]);
@@ -326,14 +393,56 @@ impl Controller {
         self.send(Command::SetStep { track, step, to });
     }
 
+    fn play_by_hand(&mut self, track: usize, velocity: u8) {
+        assert!(track < TRACKS, "no track {track}");
+        let recorded = self.state.recording && self.state.playing;
+        let number = recorded.then(|| self.nearest_step());
+        self.send(Command::PlayVoice {
+            track,
+            velocity,
+            instead_of: number,
+        });
+        if let Some(number) = number {
+            self.record(track, number, velocity);
+        }
+    }
+
+    /// Puts a hit on the grid, on the step that the track is on when step
+    /// `number` of the run plays.
+    fn record(&mut self, track: usize, number: u64, velocity: u8) {
+        let length = self.state.project.pattern.tracks[track].length as u64;
+        let step = (number % length) as usize;
+        self.edit_step(track, step, |step| {
+            step.on = true;
+            step.velocity = velocity;
+        });
+    }
+
+    /// The number of the step whose start is nearest in time to what is being
+    /// heard.
+    fn nearest_step(&self) -> u64 {
+        // Before the first step is heard, that is the only one near.
+        let Some(latest) = self.heard_step else {
+            return 0;
+        };
+        let next = self.coming_steps.front();
+        let next_frame = next.map_or(self.next_frame, |step| step.frame);
+        let since = self.heard.abs_diff(latest.frame);
+        let until = self.heard.abs_diff(next_frame);
+        latest.number + u64::from(until < since)
+    }
+
     /// Starts over with another project. All ways to do that come through here.
     fn replace_project(&mut self, project: Project) {
+        self.state.recording = false;
+        self.history.set_taking(false, &self.state.project);
         self.set_project(project);
         self.clear_history();
         self.saved = Some(self.state.project.clone());
     }
 
     fn clear_playheads(&mut self) {
+        self.heard_step = None;
         self.state.playheads = None;
         self.coming_steps.clear();
     }

@@ -26,6 +26,10 @@ _Avoid_: Measure, loop
 The steps and track lengths of all 8 tracks together. It holds no sound settings.
 _Avoid_: Loop, sequence
 
+**Take**:
+Everything done from when recording starts during playback until it or playback stops. Undo takes it back as one edit.
+_Avoid_: Recording (for the result)
+
 **Kit**:
 The sound settings of all 8 voices. A project has exactly one, shared by all its patterns.
 _Avoid_: Preset, sound bank

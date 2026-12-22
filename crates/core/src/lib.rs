@@ -7,9 +7,12 @@
 mod autosave;
 mod controller;
 mod demo;
+mod drive;
+mod effects;
 mod glide;
 mod history;
 mod kit;
+mod master;
 mod messages;
 mod mixer;
 mod pattern;
@@ -22,7 +25,9 @@ mod voices;
 
 pub use autosave::Autosave;
 pub use controller::{Action, Controller, State};
+pub use effects::{DRIVE_RANGE, Effects};
 pub use kit::{Kit, Knob};
+pub use master::LIMITER_CEILING;
 pub use messages::Hit;
 pub use mixer::Silencing;
 pub use pattern::{Pattern, Step, Track};
@@ -44,6 +49,8 @@ pub const DEFAULT_SWING: f64 = 50.0;
 pub const VELOCITY_RANGE: std::ops::RangeInclusive<u8> = 1..=127;
 /// The velocity of a new step, and of a voice played by hand.
 pub const DEFAULT_VELOCITY: u8 = 100;
+/// The velocity of an accent played by hand.
+pub const ACCENT_VELOCITY: u8 = 127;
 
 /// Creates both halves of a core that renders at `sample_rate`.
 pub fn new_core(sample_rate: f64) -> (Controller, Renderer) {

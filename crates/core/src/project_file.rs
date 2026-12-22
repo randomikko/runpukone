@@ -1,7 +1,7 @@
 //! Turns a project into a file and back.
 //!
-//! The file is JSON. The pattern and silencing types are stored as they are, so
-//! renaming a field in them changes the format.
+//! The file is JSON. The pattern, silencing and effects types are stored as they
+//! are, so renaming a field in them changes the format.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -14,6 +14,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::effects::{DRIVE_RANGE, Effects};
 use crate::kit::{Kit, Knob};
 use crate::mixer::Silencing;
 use crate::pattern::Pattern;
@@ -30,6 +31,8 @@ struct File {
     /// The knobs of each track's voice, by name.
     kit: [BTreeMap<String, f64>; TRACKS],
     silencing: Silencing,
+    #[serde(default)]
+    effects: Effects,
     patterns: [Pattern; 1],
 }
 
@@ -85,6 +88,7 @@ impl Project {
                     .collect()
             }),
             silencing: self.silencing,
+            effects: self.effects,
             patterns: [self.pattern],
         };
         serde_json::to_vec_pretty(&file).expect("a project is always valid JSON")
@@ -104,6 +108,7 @@ impl Project {
         let file: File = serde_json::from_slice(json)?;
         check("tempo", file.tempo, TEMPO_RANGE)?;
         check("swing", file.swing, SWING_RANGE)?;
+        check("master drive", file.effects.drive, DRIVE_RANGE)?;
         for track in file.patterns.iter().flat_map(|pattern| &pattern.tracks) {
             check("track length", track.length, 1..=STEPS)?;
             for step in &track.steps {
@@ -129,6 +134,7 @@ impl Project {
             pattern,
             kit,
             silencing: file.silencing,
+            effects: file.effects,
         })
     }
 

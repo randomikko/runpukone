@@ -124,6 +124,24 @@ fn restored_work_belongs_to_the_users_file_which_changes_only_when_saved() {
 }
 
 #[test]
+fn a_crash_in_the_middle_of_a_take_keeps_what_was_recorded() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut app = App::launch(folder.path());
+    app.act(SetDrive(40.0)).act(ToggleRecording).act(Play);
+    app.rig.render(100);
+    app.act(PlayAccent { track: 4 });
+    app.crash();
+
+    let mut app = App::launch(folder.path());
+    app.restore();
+    let step = app.project().pattern.tracks[4].steps[0];
+    assert!(step.on && step.velocity == 127);
+    assert_eq!(app.project().effects.drive, 40.0);
+    let state = app.rig.controller.state();
+    assert!(!state.recording && !state.playing);
+}
+
+#[test]
 fn restored_work_survives_another_crash_before_anything_is_done_to_it() {
     let folder = tempfile::tempdir().unwrap();
     let mut app = App::launch(folder.path());

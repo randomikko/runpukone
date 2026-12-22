@@ -3,7 +3,7 @@
 mod common;
 use common::{KICK, Rig, SNARE};
 use runpukone_core::Action::*;
-use runpukone_core::Knob;
+use runpukone_core::{Knob, Project};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -19,7 +19,9 @@ fn new_file() -> (TempDir, PathBuf) {
 
 /// Moves everything in a project away from its default.
 fn change_everything(rig: &mut Rig) {
-    rig.act(SetTempo(133.7)).act(SetSwing(61.3));
+    rig.act(SetTempo(133.7))
+        .act(SetSwing(61.3))
+        .act(SetDrive(100.0 / 3.0));
     for track in 0..8 {
         rig.track_steps(track, &[track, 15 - track, 8]);
         rig.act(SetTrackLength {
@@ -112,6 +114,8 @@ fn a_file_with_a_value_out_of_range_is_refused() {
         ("/tempo", json!(39.9)),
         ("/tempo", json!(1e300)),
         ("/swing", json!(76)),
+        ("/effects/drive", json!(-0.1)),
+        ("/effects/drive", json!(100.1)),
         ("/kit/0/drive", json!(-1)),
         ("/kit/7/tune", json!(12.5)),
         ("/patterns/0/tracks/3/length", json!(0)),
@@ -170,6 +174,18 @@ fn a_damaged_file_is_refused() {
         let message = refused(&contents);
         assert!(message.contains("damaged"), "{what}: {message}");
     }
+}
+
+#[test]
+fn a_file_from_before_there_were_effects_opens_without_any() {
+    let (_folder, path) = new_file();
+    let old = altered(|json| {
+        json.as_object_mut().unwrap().remove("effects").unwrap();
+    });
+    fs::write(&path, old).unwrap();
+    let mut rig = Rig::new(48_000.0);
+    rig.act(SetDrive(50.0)).controller.open(&path).unwrap();
+    assert_eq!(rig.controller.state().project, Project::default());
 }
 
 #[test]
@@ -244,6 +260,7 @@ fn changes_are_unsaved_until_they_are_saved_or_taken_back() {
         },
         SetTempo(99.0),
         SetSwing(66.0),
+        SetDrive(66.0),
         SetKnob {
             track: 1,
             knob: Knob::Tone,
