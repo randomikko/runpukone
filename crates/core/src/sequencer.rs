@@ -37,8 +37,19 @@ impl Sequencer {
 
     /// Changes tempo at `now`, keeping the position within the current step.
     pub fn set_tempo(&mut self, bpm: f64, now: u64) {
+        self.keep_position(now, |sequencer| sequencer.tempo = bpm);
+    }
+
+    /// Changes sample rate at `now`, keeping the position within the current
+    /// step.
+    pub fn set_sample_rate(&mut self, sample_rate: f64, now: u64) {
+        self.keep_position(now, |sequencer| sequencer.sample_rate = sample_rate);
+    }
+
+    /// Makes a change that alters the length of a step.
+    fn keep_position(&mut self, now: u64, change: impl FnOnce(&mut Self)) {
         let steps_elapsed = (now as f64 - self.origin) / self.step_frames();
-        self.tempo = bpm;
+        change(self);
         self.origin = now as f64 - steps_elapsed * self.step_frames();
     }
 

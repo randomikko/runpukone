@@ -8,6 +8,7 @@ use crate::sequencer::Sequencer;
 /// The audio callback's half of the core. Nothing here may allocate, lock or
 /// touch files.
 pub struct Renderer {
+    sample_rate: f64,
     commands: Consumer<Command>,
     reports: Producer<Report>,
     sequencer: Sequencer,
@@ -23,6 +24,7 @@ impl Renderer {
         reports: Producer<Report>,
     ) -> Self {
         Self {
+            sample_rate,
             commands,
             reports,
             sequencer: Sequencer::new(sample_rate),
@@ -30,6 +32,18 @@ impl Renderer {
             frame: 0,
             run: 0,
         }
+    }
+
+    /// Moves to an output that may have another sample rate, keeping the place
+    /// in the beat. If the rate does change, sounds still ringing are cut off.
+    /// Meant to be called between streams, not from the audio callback.
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        if sample_rate == self.sample_rate {
+            return;
+        }
+        self.sample_rate = sample_rate;
+        self.sequencer.set_sample_rate(sample_rate, self.frame);
+        self.kick = Kick::new(sample_rate);
     }
 
     /// Fills both channels with the next frames of audio.

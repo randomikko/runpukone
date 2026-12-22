@@ -1,7 +1,7 @@
 //! Draws the core's state and turns clicks and keys into actions.
 
 use eframe::egui::{self, Color32, Key, Rect, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
-use runpukone_core::{Action, Controller, STEPS, TEMPO_RANGE, new_core};
+use runpukone_core::{Action, Controller, STEPS, TEMPO_RANGE};
 
 use crate::audio::AudioOutput;
 
@@ -17,8 +17,7 @@ const ACCENT: Color32 = Color32::from_rgb(0xff, 0x6a, 0x2b);
 
 pub struct App {
     controller: Controller,
-    output: Option<AudioOutput>,
-    problem: Option<String>,
+    output: AudioOutput,
 }
 
 impl App {
@@ -29,29 +28,14 @@ impl App {
             style.visuals.override_text_color = Some(TEXT);
             style.visuals.selection.bg_fill = ACCENT;
         });
-        match AudioOutput::open() {
-            Ok((output, controller)) => Self {
-                controller,
-                output: Some(output),
-                problem: None,
-            },
-            // Without sound the grid can still be edited.
-            Err(problem) => Self {
-                controller: new_core(48_000.0).0,
-                output: None,
-                problem: Some(problem),
-            },
-        }
+        let repaint = ctx.clone();
+        let (output, controller) = AudioOutput::start(move || repaint.request_repaint());
+        Self { controller, output }
     }
 
     fn follow_playback(&mut self) {
-        if let Some(output) = &mut self.output {
-            self.controller.update(output.heard_frame());
-            self.controller.take_hits();
-            if let Some(problem) = output.take_error() {
-                self.problem = Some(problem);
-            }
-        }
+        self.controller.update(self.output.heard_frame());
+        self.controller.take_hits();
     }
 
     fn toggle_play(&mut self) {
@@ -84,12 +68,11 @@ impl App {
             if ui.add(slider).changed() {
                 self.controller.apply(Action::SetTempo(tempo));
             }
-            if let Some(dropouts) = self.output.as_ref().map(AudioOutput::dropouts)
-                && dropouts > 0
-            {
+            let dropouts = self.output.dropouts();
+            if dropouts > 0 {
                 ui.label(format!("Dropouts: {dropouts}"));
             }
-            if let Some(problem) = &self.problem {
+            if let Some(problem) = self.output.problem() {
                 ui.colored_label(ACCENT, problem);
             }
         });
