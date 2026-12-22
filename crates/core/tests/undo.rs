@@ -37,6 +37,7 @@ fn edits() -> Vec<Action> {
         },
         SetTempo(171.0),
         SetSwing(66.0),
+        SetDrive(66.0),
         ToggleMute { track: KICK },
         ToggleSolo { track: SNARE },
     ];

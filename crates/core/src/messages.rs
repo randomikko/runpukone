@@ -21,6 +21,7 @@ pub(crate) enum Command {
         track: usize,
         length: usize,
     },
+    SetDrive(f64),
     PlayVoice {
         track: usize,
         velocity: u8,

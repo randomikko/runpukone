@@ -5,6 +5,7 @@ use std::path::Path;
 use rtrb::{Consumer, Producer};
 
 use crate::demo;
+use crate::effects::{DRIVE_RANGE, Effects};
 use crate::history::History;
 use crate::kit::Knob;
 use crate::messages::{Command, Hit, Report};
@@ -86,6 +87,8 @@ pub enum Action {
     ToggleSolo {
         track: usize,
     },
+    /// Distortion of the whole beat, kept within [`DRIVE_RANGE`].
+    SetDrive(f64),
     /// Starts an edit made of several actions, such as a drag. Undo treats
     /// everything up to [`Action::EndEdit`] as one edit. Edits don't nest:
     /// beginning another one ends this one.
@@ -253,6 +256,13 @@ impl Controller {
                 self.state.project.silencing.soloed[track] = on;
                 self.send(Command::SetSolo { track, on });
             }
+            Action::SetDrive(drive) => {
+                if drive.is_finite() {
+                    let drive = drive.clamp(*DRIVE_RANGE.start(), *DRIVE_RANGE.end());
+                    self.state.project.effects.drive = drive;
+                    self.send(Command::SetDrive(drive));
+                }
+            }
             Action::BeginEdit => self.history.begin(&self.state.project),
             Action::EndEdit => self.history.end(&self.state.project),
             Action::Undo => {
@@ -363,12 +373,16 @@ impl Controller {
             pattern,
             kit,
             silencing,
+            effects: Effects { drive },
         } = project;
         if tempo != old.tempo {
             self.send(Command::SetTempo(tempo));
         }
         if swing != old.swing {
             self.send(Command::SetSwing(swing));
+        }
+        if drive != old.effects.drive {
+            self.send(Command::SetDrive(drive));
         }
         for track in 0..TRACKS {
             let (to, from) = (&pattern.tracks[track], &old.pattern.tracks[track]);

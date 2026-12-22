@@ -1,12 +1,14 @@
 //! Draws the core's state and turns clicks and keys into actions.
 
+use std::ops::RangeInclusive;
+
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, DragValue, FontId, Id, Key, Rect, Response, RichText,
     Role, Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 use runpukone_core::{
-    Action, Controller, Knob, PROBABILITY_RANGE, RATCHET_RANGE, STEPS, SWING_RANGE, Step,
-    TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+    Action, Controller, DRIVE_RANGE, Knob, PROBABILITY_RANGE, RATCHET_RANGE, STEPS, SWING_RANGE,
+    Step, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
 };
 
 use crate::audio::AudioOutput;
@@ -403,6 +405,23 @@ impl App {
         });
     }
 
+    /// The knobs of the whole beat, at the right.
+    fn master_knobs(&mut self, ui: &mut Ui) {
+        let dial = Dial {
+            name: "Master drive",
+            label: "Master drive",
+            range: DRIVE_RANGE,
+            default: 0.0,
+            show: &|value| value.round().to_string(),
+        };
+        let drive = self.controller.state().project.effects.drive;
+        let right = egui::Layout::right_to_left(Align::Center);
+        let turned = ui.with_layout(right, |ui| turn_dial(ui, &dial, drive));
+        if let Some(drive) = turned.inner {
+            self.controller.apply(Action::SetDrive(drive));
+        }
+    }
+
     /// A press turns a step on at once, like a hardware pad. Dragging up or
     /// down from there sets a value, so a step that is already on waits for the
     /// release before it turns off.
@@ -514,7 +533,10 @@ impl eframe::App for App {
                     self.track(ui, track);
                 }
                 ui.add_space(16.0);
-                self.knobs(ui);
+                ui.horizontal(|ui| {
+                    self.knobs(ui);
+                    self.master_knobs(ui);
+                });
             });
         let lost_focus = |input: &egui::InputState| {
             let mut events = input.events.iter();
@@ -701,24 +723,46 @@ fn draw_switch(ui: &Ui, rect: Rect, letter: &str, on: bool) {
 
 const KNOB_SIZE: Vec2 = vec2(92.0, 100.0);
 
+/// What a knob shows and how far it turns.
+struct Dial<'a> {
+    name: &'a str,
+    /// Its full name, for screen readers.
+    label: &'a str,
+    range: RangeInclusive<f64>,
+    default: f64,
+    show: &'a dyn Fn(f64) -> String,
+}
+
+/// A knob of a voice: see [`turn_dial`].
+fn turn_knob(ui: &mut Ui, voice: &str, knob: Knob, value: f64) -> Option<f64> {
+    let name = knob_name(knob);
+    let dial = Dial {
+        name,
+        label: &format!("{voice} {name}"),
+        range: knob.range(),
+        default: knob.default(),
+        show: &|value| knob_value(knob, value),
+    };
+    turn_dial(ui, &dial, value)
+}
+
 /// Draws a knob and returns its new value if it was turned: by dragging up or
 /// down, or by double-clicking to go back to the default.
-fn turn_knob(ui: &mut Ui, voice: &str, knob: Knob, value: f64) -> Option<f64> {
+fn turn_dial(ui: &mut Ui, dial: &Dial, value: f64) -> Option<f64> {
     /// How far to drag from one end of the range to the other.
     const TRAVEL: f64 = 160.0;
     const RADIUS: f32 = 24.0;
-    let (min, max) = knob.range().into_inner();
+    let (min, max) = dial.range.clone().into_inner();
     let (rect, response) = ui.allocate_exact_size(KNOB_SIZE, Sense::click_and_drag());
     let response = response.on_hover_cursor(egui::CursorIcon::ResizeVertical);
     let turned = if response.double_clicked() {
-        Some(knob.default())
+        Some(dial.default)
     } else {
         let dragged = -f64::from(response.drag_delta().y) / TRAVEL * (max - min);
         (dragged != 0.0).then(|| (value + dragged).clamp(min, max))
     };
     let value = turned.unwrap_or(value);
-    let name = knob_name(knob);
-    response.widget_info(|| WidgetInfo::slider(true, value, format!("{voice} {name}")));
+    response.widget_info(|| WidgetInfo::slider(true, value, dial.label));
 
     let painter = ui.painter();
     let center = rect.center();
@@ -726,14 +770,14 @@ fn turn_knob(ui: &mut Ui, voice: &str, knob: Knob, value: f64) -> Option<f64> {
     painter.text(
         rect.center_top(),
         Align2::CENTER_TOP,
-        name,
+        dial.name,
         font.clone(),
         TEXT_DIM,
     );
     painter.text(
         rect.center_bottom(),
         Align2::CENTER_BOTTOM,
-        knob_value(knob, value),
+        (dial.show)(value),
         font,
         TEXT,
     );

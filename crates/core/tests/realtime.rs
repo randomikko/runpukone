@@ -76,6 +76,7 @@ fn rendering_neither_allocates_nor_frees_memory() {
             rig.act(ToggleSolo { track: i / 7 % 8 });
         }
         rig.act(SetSwing(50.0 + (i % 26) as f64))
+            .act(SetDrive([0.0, 30.0, 100.0][i / 3 % 3]))
             .act(SetVelocity {
                 track: i % 8,
                 step: i % 16,
