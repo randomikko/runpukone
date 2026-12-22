@@ -36,11 +36,7 @@ impl SendEffects {
     /// Changes smoothly if the track is `ringing`, and at once if it is
     /// silent, so that its next hit is right from its start.
     pub fn set_sends(&mut self, track: usize, sends: &Sends, ringing: bool) {
-        if ringing {
-            self.sends[track].go_to(gains(sends));
-        } else {
-            self.sends[track].jump_to(gains(sends));
-        }
+        self.sends[track].set(gains(sends), ringing);
     }
 
     pub fn set_reverb(&mut self, reverb: &Reverb) {

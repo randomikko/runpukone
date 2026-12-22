@@ -60,11 +60,7 @@ impl Room {
 
     pub fn set(&mut self, settings: &Reverb) {
         let sound = sound(settings, self.sample_rate);
-        if self.ringing {
-            self.sound.go_to(sound);
-        } else {
-            self.sound.jump_to(sound);
-        }
+        self.sound.set(sound, self.ringing);
     }
 
     pub fn is_ringing(&self) -> bool {

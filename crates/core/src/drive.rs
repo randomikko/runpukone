@@ -44,11 +44,10 @@ impl Drive {
         /// More than the time that a low note takes to cross zero.
         const SILENT_FRAMES: u32 = 1000;
         let settings = settings(amount, self.settings.now()[1]);
-        if self.silence >= SILENT_FRAMES {
-            self.settings.jump_to(settings);
+        let ringing = self.silence < SILENT_FRAMES;
+        self.settings.set(settings, ringing);
+        if !ringing {
             self.update_curve();
-        } else {
-            self.settings.go_to(settings);
         }
     }
 

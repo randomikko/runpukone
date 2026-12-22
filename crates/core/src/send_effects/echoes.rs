@@ -71,11 +71,7 @@ impl Echoes {
     pub fn set(&mut self, settings: &Delay, tempo: f64) {
         self.delay = frames(settings.time, tempo, self.sample_rate);
         let sound = sound(settings, self.sample_rate);
-        if self.ringing {
-            self.sound.go_to(sound);
-        } else {
-            self.sound.jump_to(sound);
-        }
+        self.sound.set(sound, self.ringing);
     }
 
     pub fn is_ringing(&self) -> bool {

@@ -152,10 +152,9 @@ impl<S: Sound> Voice for Struck<S> {
     }
 
     fn set_knobs(&mut self, knobs: &VoiceSettings) {
-        if self.is_ringing() {
-            self.knobs.go_to(knobs.0);
-        } else {
-            self.knobs.jump_to(knobs.0);
+        let ringing = self.is_ringing();
+        self.knobs.set(knobs.0, ringing);
+        if !ringing {
             self.pass_on_knobs();
         }
     }

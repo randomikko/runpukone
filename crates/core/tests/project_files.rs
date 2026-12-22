@@ -319,6 +319,30 @@ fn a_file_that_cannot_be_read_is_refused() {
     }
 }
 
+/// Files that users have already saved use these names.
+#[test]
+fn a_file_has_the_knobs_of_each_track_by_these_names() {
+    let (_folder, path) = new_file();
+    Rig::new(48_000.0).controller.save(&path).unwrap();
+    let json: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let own = [
+        &["click", "drive"][..],
+        &["snappiness", "tone"],
+        &["spread"],
+        &["tone"],
+        &["tone"],
+        &["sweep"],
+        &["tone"],
+        &["tone"],
+    ];
+    for (track, own) in own.into_iter().enumerate() {
+        let mut expected = [&["level", "pan", "tune", "decay"], own].concat();
+        expected.sort();
+        let knobs = json["kit"][track].as_object().unwrap();
+        assert!(knobs.keys().eq(&expected), "track {track}: {knobs:?}");
+    }
+}
+
 #[test]
 fn a_new_project_is_as_empty_as_at_the_start() {
     let mut rig = Rig::new(48_000.0);

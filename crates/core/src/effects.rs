@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-use crate::TRACKS;
+use crate::{TRACKS, within};
 
 /// The range of every send, and of the reverb's and the delay's settings except
 /// for the feedback.
@@ -103,11 +103,6 @@ impl Delay {
             tone: within(EFFECT_RANGE, self.tone)?,
         })
     }
-}
-
-fn within(range: RangeInclusive<f64>, value: f64) -> Option<f64> {
-    let (low, high) = range.into_inner();
-    value.is_finite().then(|| value.clamp(low, high))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

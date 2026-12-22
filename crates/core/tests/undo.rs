@@ -379,12 +379,16 @@ fn undo_changes_the_sound_in_full_however_much_there_is_to_change() {
 }
 
 #[test]
-fn clearing_the_history_leaves_nothing_to_undo_or_redo() {
+fn opening_a_project_leaves_nothing_to_undo_or_redo() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("beat");
     let mut rig = Rig::new(48_000.0);
     rig.act(SetTempo(90.0)).act(SetTempo(100.0)).act(Undo);
     drag(&mut rig);
     let kept = project(&rig);
-    rig.controller.clear_history();
+    // The same project, so that only the history can make a difference.
+    rig.controller.save(&file).unwrap();
+    rig.controller.open(&file).unwrap();
     for action in [Undo, Redo] {
         rig.act(action);
         assert_eq!(project(&rig), kept, "{action:?}");

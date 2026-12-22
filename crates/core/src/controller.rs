@@ -15,7 +15,7 @@ use crate::project::Project;
 use crate::project_file::OpenError;
 use crate::{
     ACCENT_VELOCITY, DEFAULT_VELOCITY, PATTERNS, PROBABILITY_RANGE, RATCHET_RANGE, STEPS,
-    SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+    SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE, within,
 };
 
 /// The one that a project opens with.
@@ -260,15 +260,13 @@ impl Controller {
                 self.send(Command::Stop);
             }
             Action::SetTempo(bpm) => {
-                if bpm.is_finite() {
-                    let bpm = bpm.clamp(*TEMPO_RANGE.start(), *TEMPO_RANGE.end());
+                if let Some(bpm) = within(TEMPO_RANGE, bpm) {
                     self.state.project.tempo = bpm;
                     self.send(Command::SetTempo(bpm));
                 }
             }
             Action::SetSwing(percent) => {
-                if percent.is_finite() {
-                    let percent = percent.clamp(*SWING_RANGE.start(), *SWING_RANGE.end());
+                if let Some(percent) = within(SWING_RANGE, percent) {
                     self.state.project.swing = percent;
                     self.send(Command::SetSwing(percent));
                 }
@@ -340,9 +338,8 @@ impl Controller {
                     Knob::of(track).contains(&knob),
                     "track {track} has no {knob:?}"
                 );
-                if value.is_finite() {
+                if let Some(value) = within(knob.range(), value) {
                     self.state.project.kit.set(track, knob, value);
-                    let value = self.state.project.kit.get(track, knob);
                     self.send(Command::SetKnob { track, knob, value });
                 }
             }
@@ -375,8 +372,7 @@ impl Controller {
                 }
             }
             Action::SetDrive(drive) => {
-                if drive.is_finite() {
-                    let drive = drive.clamp(*DRIVE_RANGE.start(), *DRIVE_RANGE.end());
+                if let Some(drive) = within(DRIVE_RANGE, drive) {
                     self.state.project.effects.drive = drive;
                     self.send(Command::SetDrive(drive));
                 }
@@ -398,12 +394,6 @@ impl Controller {
         self.history.set_taking(taking, &self.state.project);
         self.history.follow(&self.state.project);
         self.send_batch();
-    }
-
-    /// Makes the project as it is now the furthest that undo goes back, as
-    /// when it has just been opened or created.
-    pub fn clear_history(&mut self) {
-        self.history.clear(&self.state.project);
     }
 
     /// Starts an empty project, dropping any unsaved changes.
@@ -754,7 +744,8 @@ impl Controller {
         self.state.recording = false;
         self.history.set_taking(false, &self.state.project);
         self.set_project(project);
-        self.clear_history();
+        // Undo doesn't reach back into the old one.
+        self.history.clear(&self.state.project);
         self.saved = Some(self.state.project.clone());
 
         // The beat goes on, but with the new project's first pattern, whichever

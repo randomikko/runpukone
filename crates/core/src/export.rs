@@ -309,7 +309,7 @@ impl<F: Fn()> Job<F> {
         let mut file = WavWriter::create(path, SAMPLE_RATE, self.settings.format)?;
         let mut performance = self.perform(random::new_seed());
         while let Some(tracks) = performance.next_tracks() {
-            self.go_on(&performance, 0, 1)?;
+            self.check_in(&performance, 0, 1)?;
             let gain = performance.fade();
             let mix = performance.renderer.mix(&tracks);
             file.write(mix.map(|side| side * gain))?;
@@ -341,7 +341,7 @@ impl<F: Fn()> Job<F> {
         let mut performance = self.perform(seed);
         let (pass, passes) = if measured { (1, 2) } else { (0, 1) };
         while let Some(frame) = performance.next_tracks() {
-            self.go_on(&performance, pass, passes)?;
+            self.check_in(&performance, pass, passes)?;
             let gain = gain * performance.fade();
             for (track, file) in &mut files {
                 file.write(frame[*track].map(|side| side * gain))?;
@@ -358,7 +358,7 @@ impl<F: Fn()> Job<F> {
         let mut performance = self.perform(seed);
         let mut peak = 0.0_f64;
         while let Some(frame) = performance.next_tracks() {
-            self.go_on(&performance, 0, 2)?;
+            self.check_in(&performance, 0, 2)?;
             for side in tracks.iter().flat_map(|&track| frame[track]) {
                 peak = peak.max(side.abs());
             }
@@ -387,7 +387,12 @@ impl<F: Fn()> Job<F> {
     }
 
     /// Reports progress, and stops the export if it has been cancelled.
-    fn go_on(&self, performance: &Performance, pass: u64, passes: u64) -> Result<(), ExportError> {
+    fn check_in(
+        &self,
+        performance: &Performance,
+        pass: u64,
+        passes: u64,
+    ) -> Result<(), ExportError> {
         if !performance.frame.is_multiple_of(CHECK_EVERY) {
             return Ok(());
         }

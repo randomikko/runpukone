@@ -34,12 +34,7 @@ impl Mixer {
     /// once on silent ones, so that their next hit is right from its start.
     pub fn set(&mut self, kit: &Kit, silencing: &Silencing, ringing: impl Fn(usize) -> bool) {
         for (track, glide) in self.0.iter_mut().enumerate() {
-            let gains = gains(kit, silencing, track);
-            if ringing(track) {
-                glide.go_to(gains);
-            } else {
-                glide.jump_to(gains);
-            }
+            glide.set(gains(kit, silencing, track), ringing(track));
         }
     }
 

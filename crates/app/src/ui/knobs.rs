@@ -99,7 +99,7 @@ pub(super) enum DialSize {
 
 /// A knob of a voice: see [`turn_dial`].
 fn turn_knob(ui: &mut Ui, voice: &str, knob: Knob, value: f64) -> Option<f64> {
-    let name = knob_name(knob);
+    let name = knob.name();
     let dial = Dial {
         name,
         label: &format!("{voice} {name}"),
@@ -220,21 +220,6 @@ fn draw_dial(ui: &Ui, center: Pos2, radius: f32, thickness: f32, dial: &Dial, va
         ],
         Stroke::new(2.0, LIGHT),
     );
-}
-
-fn knob_name(knob: Knob) -> &'static str {
-    match knob {
-        Knob::Level => "Level",
-        Knob::Pan => "Pan",
-        Knob::Tune => "Tune",
-        Knob::Decay => "Decay",
-        Knob::Click => "Click",
-        Knob::Drive => "Drive",
-        Knob::Snappiness => "Snappiness",
-        Knob::Tone => "Tone",
-        Knob::Spread => "Spread",
-        Knob::Sweep => "Sweep",
-    }
 }
 
 fn knob_value(knob: Knob, value: f64) -> String {

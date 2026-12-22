@@ -88,7 +88,7 @@ impl Project {
             kit: std::array::from_fn(|track| {
                 let knobs = Knob::of(track).iter();
                 knobs
-                    .map(|&knob| (name(knob).into(), self.kit.get(track, knob)))
+                    .map(|&knob| (name(knob), self.kit.get(track, knob)))
                     .collect()
             }),
             silencing: self.silencing,
@@ -140,7 +140,7 @@ impl Project {
         for (track, knobs) in file.kit.iter().enumerate() {
             for (knob_name, &value) in knobs {
                 let mut knobs = Knob::of(track).iter();
-                let Some(&knob) = knobs.find(|&&knob| name(knob) == knob_name) else {
+                let Some(&knob) = knobs.find(|&&knob| name(knob) == *knob_name) else {
                     let problem = format!("track {} has no knob {knob_name:?}", track + 1);
                     return Err(OpenError::Damaged(problem));
                 };
@@ -210,17 +210,6 @@ fn check<T: PartialOrd + Display>(
 }
 
 /// What a knob is called in the file.
-fn name(knob: Knob) -> &'static str {
-    match knob {
-        Knob::Level => "level",
-        Knob::Pan => "pan",
-        Knob::Tune => "tune",
-        Knob::Decay => "decay",
-        Knob::Click => "click",
-        Knob::Drive => "drive",
-        Knob::Snappiness => "snappiness",
-        Knob::Tone => "tone",
-        Knob::Spread => "spread",
-        Knob::Sweep => "sweep",
-    }
+fn name(knob: Knob) -> String {
+    knob.name().to_lowercase()
 }

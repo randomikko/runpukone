@@ -25,19 +25,18 @@ impl<const N: usize> Glide<N> {
         self.now
     }
 
-    /// Starts moving to `target` from wherever the values are now.
-    pub fn go_to(&mut self, target: [f64; N]) {
-        if target != self.target {
+    /// Changes to `target`: smoothly from wherever the values are now if what
+    /// they shape is `ringing`, and at once if it is silent, so that the next hit
+    /// is right from its start.
+    pub fn set(&mut self, target: [f64; N], ringing: bool) {
+        if !ringing {
+            self.now = target;
+            self.target = target;
+            self.left = 0;
+        } else if target != self.target {
             self.target = target;
             self.left = self.length;
         }
-    }
-
-    /// For when nobody would hear the jump.
-    pub fn jump_to(&mut self, target: [f64; N]) {
-        self.now = target;
-        self.target = target;
-        self.left = 0;
     }
 
     /// Moves on by a frame. Returns whether the values changed.

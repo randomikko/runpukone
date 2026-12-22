@@ -47,6 +47,23 @@ impl Knob {
         }
     }
 
+    /// Project files use the same names in lower case, so changing one changes
+    /// the format.
+    pub fn name(self) -> &'static str {
+        match self {
+            Knob::Level => "Level",
+            Knob::Pan => "Pan",
+            Knob::Tune => "Tune",
+            Knob::Decay => "Decay",
+            Knob::Click => "Click",
+            Knob::Drive => "Drive",
+            Knob::Snappiness => "Snappiness",
+            Knob::Tone => "Tone",
+            Knob::Spread => "Spread",
+            Knob::Sweep => "Sweep",
+        }
+    }
+
     pub fn range(self) -> RangeInclusive<f64> {
         match self {
             Knob::Pan => -100.0..=100.0,

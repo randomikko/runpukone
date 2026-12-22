@@ -96,3 +96,9 @@ pub fn new_core_with_seed(sample_rate: f64, seed: u64) -> (Controller, Renderer)
         Renderer::new(sample_rate, seed, command_rx, report_tx),
     )
 }
+
+/// Keeps a setting within its range. `None` if it isn't a number.
+fn within(range: std::ops::RangeInclusive<f64>, value: f64) -> Option<f64> {
+    let (low, high) = range.into_inner();
+    value.is_finite().then(|| value.clamp(low, high))
+}
