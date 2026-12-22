@@ -1,0 +1,528 @@
+//! Recording hits onto the grid while the pattern plays.
+//!
+//! At 120 BPM and 48 kHz a step lasts 6000 samples.
+
+mod common;
+use common::*;
+use runpukone_core::Action::*;
+use runpukone_core::{Controller, Project};
+
+/// A pattern that has been playing and recording for `frames`.
+fn recording(frames: usize) -> Rig {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.act(ToggleRecording).act(Play).render(frames);
+    rig
+}
+
+/// The steps that are on, and their velocities.
+fn steps_on(rig: &Rig, track: usize) -> Vec<(usize, u8)> {
+    let steps = rig.controller.state().shown_pattern().tracks[track].steps;
+    let steps = steps.iter().enumerate();
+    steps
+        .filter(|(_, step)| step.on)
+        .map(|(number, step)| (number, step.velocity))
+        .collect()
+}
+
+#[test]
+fn a_hit_is_recorded_on_the_nearest_step() {
+    for (played_at, step) in [
+        (100, 0),
+        (2900, 0),
+        (3100, 1),
+        (5900, 1),
+        (6100, 1),
+        (8900, 1),
+        (9100, 2),
+    ] {
+        let mut rig = recording(played_at);
+        rig.act(PlayVoice { track: SNARE });
+        assert_eq!(steps_on(&rig, SNARE), [(step, 100)], "at {played_at}");
+        assert_eq!(steps_on(&rig, KICK), [], "at {played_at}");
+    }
+}
+
+/// The frames of a track's hits and the steps that held them.
+fn hits_on(rig: &Rig, track: usize) -> Vec<(u64, Option<usize>)> {
+    let hits = rig.hits.iter().filter(|hit| hit.track == track);
+    hits.map(|hit| (hit.frame, hit.step)).collect()
+}
+
+#[test]
+fn a_hit_that_snaps_forward_sounds_at_once_and_not_again_on_that_pass() {
+    let mut rig = recording(5000);
+    rig.act(PlayVoice { track: SNARE }).render(200_000);
+    let expected = [(5000, None), (102_000, Some(1)), (198_000, Some(1))];
+    assert_eq!(hits_on(&rig, SNARE), expected);
+}
+
+#[test]
+fn a_hit_that_snaps_back_sounds_at_once_and_again_on_the_next_pass() {
+    let mut rig = recording(7000);
+    rig.act(PlayVoice { track: SNARE }).render(100_000);
+    let expected = [(7000, None), (102_000, Some(1))];
+    assert_eq!(hits_on(&rig, SNARE), expected);
+}
+
+#[test]
+fn a_recorded_closed_hi_hat_replaces_the_open_one_on_its_step_from_the_start() {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.track_steps(OPEN_HAT, &[1]).act(ToggleRecording);
+    rig.act(Play).render(5000);
+    rig.act(PlayVoice { track: CLOSED_HAT }).render(100_000);
+    assert_eq!(hits_on(&rig, OPEN_HAT), []);
+}
+
+/// A pattern that has been rendered up to frame 7000 and heard up to 5000, so
+/// that step 2, on frame 6000, has been rendered but not heard.
+fn recording_ahead_of_what_is_heard() -> Rig {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.latency = 2000;
+    rig.act(ToggleRecording).act(Play).render(7000);
+    rig
+}
+
+#[test]
+fn a_hit_snaps_to_what_was_heard_and_not_to_what_was_rendered() {
+    // The heard frame, and what has been rendered by then. A long latency puts
+    // the renderer several steps ahead.
+    for (heard, latency, step) in [
+        (2900, 1000, 0),
+        (3100, 1000, 1),
+        (2900, 20_000, 0),
+        (3100, 20_000, 1),
+        (6100, 20_000, 1),
+        (9100, 20_000, 2),
+    ] {
+        let mut rig = Rig::with_block(48_000.0, 100);
+        rig.latency = latency;
+        rig.act(ToggleRecording).act(Play).render(heard + latency);
+        rig.act(PlayVoice { track: SNARE });
+        let name = format!("{heard} heard with a latency of {latency}");
+        assert_eq!(steps_on(&rig, SNARE), [(step, 100)], "{name}");
+    }
+}
+
+#[test]
+fn a_hit_before_the_first_step_is_heard_is_recorded_on_it() {
+    // First with nothing rendered since play, and then with step 1 rendered
+    // but not heard. Only in the first case can step 1 be kept from sounding.
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.latency = 1000;
+    rig.act(ToggleRecording).render(5000).act(Play);
+    rig.act(PlayVoice { track: SNARE }).render(100);
+    rig.act(PlayVoice { track: TOM }).render(100_000);
+    assert_eq!(steps_on(&rig, SNARE), [(0, 100)]);
+    assert_eq!(steps_on(&rig, TOM), [(0, 100)]);
+    assert_eq!(hits_on(&rig, SNARE), [(5000, None), (101_000, Some(0))]);
+    assert_eq!(hits_on(&rig, TOM), [(5100, None), (101_000, Some(0))]);
+}
+
+#[test]
+fn a_hit_on_a_coming_step_that_is_already_rendered_is_not_left_out_later() {
+    let mut rig = recording_ahead_of_what_is_heard();
+    rig.act(PlayVoice { track: SNARE }).render(191_100);
+    assert_eq!(steps_on(&rig, SNARE), [(1, 100)]);
+    let expected = [(7000, None), (102_000, Some(1)), (198_000, Some(1))];
+    assert_eq!(hits_on(&rig, SNARE), expected);
+
+    // Nor on the very next step, when that is the track's next pass.
+    let mut rig = recording_ahead_of_what_is_heard();
+    let length = 1;
+    rig.act(SetTrackLength {
+        track: SNARE,
+        length,
+    });
+    rig.act(PlayVoice { track: SNARE }).render(12_000);
+    let expected = [(7000, None), (12_000, Some(0)), (18_000, Some(0))];
+    assert_eq!(hits_on(&rig, SNARE), expected);
+}
+
+#[test]
+fn a_hit_on_a_coming_step_that_starts_before_the_change_arrives_is_not_left_out_later() {
+    // The renderer has gone past step 2, on frame 6000, and the controller
+    // doesn't know it yet.
+    let mut rig = recording(5900);
+    rig.renderer.render(&mut [0.0; 300], &mut [0.0; 300]);
+    rig.act(PlayVoice { track: SNARE });
+    assert_eq!(steps_on(&rig, SNARE), [(1, 100)]);
+    rig.render(100_000);
+    let expected = [(6200, None), (102_000, Some(1))];
+    assert_eq!(hits_on(&rig, SNARE), expected);
+
+    // And here the queue to the renderer is full when the key is pressed.
+    let mut rig = recording(5950);
+    for _ in 0..2000 {
+        rig.act(SetTempo(120.0));
+    }
+    rig.act(PlayVoice { track: SNARE }).render(100_000);
+    let expected = [(6050, None), (102_000, Some(1))];
+    assert_eq!(hits_on(&rig, SNARE), expected);
+}
+
+#[test]
+fn playing_from_the_start_forgets_a_step_that_was_to_be_left_out() {
+    let mut rig = recording(5000);
+    rig.act(PlayVoice { track: SNARE }).render(100);
+    rig.act(Play).render(6500);
+    let expected = [(5000, None), (11_100, Some(1))];
+    assert_eq!(hits_on(&rig, SNARE), expected);
+}
+
+#[test]
+fn nearest_is_measured_in_time_when_swing_makes_steps_uneven() {
+    // At 75% the first four steps start on frames 0, 9000, 12 000 and 21 000,
+    // so the halfway points are 4500, 10 500 and 16 500.
+    for (played_at, step) in [
+        (4400, 0),
+        (4600, 1),
+        (10_400, 1),
+        (10_600, 2),
+        (16_400, 2),
+        (16_600, 3),
+    ] {
+        for latency in [0, 1000, 10_000] {
+            let mut rig = Rig::with_block(48_000.0, 100);
+            rig.latency = latency;
+            rig.act(SetSwing(75.0)).act(ToggleRecording).act(Play);
+            rig.render(played_at + latency);
+            rig.act(PlayVoice { track: SNARE });
+            let name = format!("at {played_at} with a latency of {latency}");
+            assert_eq!(steps_on(&rig, SNARE), [(step, 100)], "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_hit_follows_the_track_s_own_length() {
+    // With 3 steps, the fifth step of the bar is the track's second. The kick
+    // still has 16.
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.act(SetTrackLength {
+        track: SNARE,
+        length: 3,
+    });
+    rig.act(ToggleRecording).act(Play).render(24_100);
+    rig.act(PlayVoice { track: SNARE });
+    rig.act(PlayVoice { track: KICK });
+    assert_eq!(steps_on(&rig, SNARE), [(1, 100)]);
+    assert_eq!(steps_on(&rig, KICK), [(4, 100)]);
+}
+
+#[test]
+fn a_hit_just_before_a_track_loops_is_recorded_on_its_first_step() {
+    for length in [16, 5] {
+        // 4000 frames early is still nearer to the last step.
+        for (early, step) in [(1000, 0), (4000, length - 1)] {
+            let mut rig = Rig::with_block(48_000.0, 100);
+            rig.act(SetTrackLength {
+                track: SNARE,
+                length,
+            });
+            let pass = 6000 * length;
+            rig.act(ToggleRecording).act(Play).render(pass - early);
+            rig.act(PlayVoice { track: SNARE }).render(pass + early);
+            let name = format!("{early} before the end of {length} steps");
+            assert_eq!(steps_on(&rig, SNARE), [(step, 100)], "{name}");
+            let by_hand = ((pass - early) as u64, None);
+            // The start of the second pass is silent, and so is its end so far.
+            let next = (2 * pass - if step == 0 { 0 } else { 6000 }) as u64;
+            rig.render(1);
+            let expected = [by_hand, (next, Some(step))];
+            assert_eq!(hits_on(&rig, SNARE), expected, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_hit_after_the_length_was_changed_lands_on_a_step_that_plays() {
+    let mut rig = recording(42_100);
+    // The step being heard is the eighth, which the track no longer has.
+    rig.act(SetTrackLength {
+        track: SNARE,
+        length: 5,
+    });
+    rig.act(PlayVoice { track: SNARE }).render(30_000);
+    assert_eq!(steps_on(&rig, SNARE), [(2, 100)]);
+    assert_eq!(hits_on(&rig, SNARE), [(42_100, None), (72_000, Some(2))]);
+}
+
+#[test]
+fn nearest_follows_a_change_of_tempo_in_the_middle_of_a_step() {
+    for (tempo, played_at, step) in [
+        // A third of step 1 has passed. The rest takes 2000 frames, so step 2
+        // starts on 4000.
+        (240.0, 2100, 1),
+        // It takes 8000, so step 2 starts on 10 000.
+        (60.0, 4900, 0),
+        (60.0, 5100, 1),
+    ] {
+        let mut rig = recording(2000);
+        rig.act(SetTempo(tempo)).render(played_at - 2000);
+        rig.act(PlayVoice { track: SNARE });
+        let name = format!("at {played_at} after a change to {tempo} BPM");
+        assert_eq!(steps_on(&rig, SNARE), [(step, 100)], "{name}");
+    }
+}
+
+#[test]
+fn a_normal_hit_has_velocity_100_and_an_accent_127() {
+    let mut rig = recording(100);
+    rig.act(PlayVoice { track: SNARE });
+    rig.act(PlayAccent { track: TOM }).render(96_000);
+    assert_eq!(steps_on(&rig, SNARE), [(0, 100)]);
+    assert_eq!(steps_on(&rig, TOM), [(0, 127)]);
+    // By hand, and then from the pattern.
+    let velocities = |track| {
+        let hits = rig.hits.iter().filter(|hit| hit.track == track);
+        hits.map(|hit| hit.velocity).collect::<Vec<_>>()
+    };
+    assert_eq!(velocities(SNARE), [100, 100]);
+    assert_eq!(velocities(TOM), [127, 127]);
+}
+
+#[test]
+fn recording_onto_a_step_that_is_on_replaces_its_velocity() {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.track_steps(SNARE, &[1, 2]);
+    for step in [1, 2] {
+        rig.act(SetVelocity {
+            track: SNARE,
+            step,
+            velocity: 30,
+        });
+    }
+    rig.act(ToggleRecording).act(Play).render(5000);
+    rig.act(PlayAccent { track: SNARE }).render(98_000);
+    assert_eq!(steps_on(&rig, SNARE), [(1, 127), (2, 30)]);
+    // The hit takes the place of the old one on this pass.
+    let hits: Vec<_> = rig.hits.iter().map(|h| (h.frame, h.velocity)).collect();
+    assert_eq!(hits, [(5000, 127), (12_000, 30), (102_000, 127)]);
+}
+
+#[test]
+fn without_recording_the_keys_only_play() {
+    for playing in [false, true] {
+        let mut rig = Rig::with_block(48_000.0, 100);
+        if playing {
+            rig.act(Play);
+        } else {
+            // Armed, but there is no beat to record along with.
+            rig.act(ToggleRecording);
+        }
+        rig.render(5000);
+        let before = rig.controller.state().project.clone();
+        rig.act(PlayVoice { track: SNARE });
+        rig.act(PlayAccent { track: SNARE }).render(100_000);
+        assert_eq!(rig.controller.state().project, before);
+        let hits: Vec<_> = rig.hits.iter().map(|h| (h.frame, h.velocity)).collect();
+        assert_eq!(hits, [(5000, 100), (5000, 127)]);
+    }
+}
+
+#[test]
+fn recording_is_turned_on_and_off_during_playback() {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.act(Play).render(100);
+    for track in [SNARE, TOM, CLAP] {
+        rig.act(PlayVoice { track }).act(ToggleRecording);
+        rig.render(6000);
+    }
+    assert!(rig.controller.state().recording);
+    assert_eq!(steps_on(&rig, SNARE), []);
+    assert_eq!(steps_on(&rig, TOM), [(1, 100)]);
+    assert_eq!(steps_on(&rig, CLAP), []);
+}
+
+#[test]
+fn stopping_turns_recording_off() {
+    let mut rig = recording(100);
+    assert!(rig.controller.state().recording);
+    rig.act(Stop);
+    assert!(!rig.controller.state().recording);
+}
+
+/// Plays a voice the way the interface does, which wraps every frame in an
+/// edit of its own.
+fn tap(rig: &mut Rig, track: usize) {
+    rig.act(BeginEdit)
+        .act(PlayVoice { track })
+        .act(EndEdit)
+        .render(6000);
+}
+
+fn project(rig: &Rig) -> Project {
+    rig.controller.state().project.clone()
+}
+
+/// Undoes everything, and returns the projects on the way, latest first.
+fn undo_all(rig: &mut Rig) -> Vec<Project> {
+    let mut projects = vec![project(rig)];
+    loop {
+        rig.act(Undo);
+        if projects.last() == Some(&project(rig)) {
+            return projects;
+        }
+        projects.push(project(rig));
+    }
+}
+
+#[test]
+fn a_take_is_one_undo_step() {
+    let mut rig = recording(0);
+    let empty = project(&rig);
+    // Long enough for the take to go round the pattern twice.
+    for hit in 0..32 {
+        tap(&mut rig, [KICK, SNARE, TOM][hit % 3]);
+    }
+    rig.act(ToggleRecording);
+    let after = project(&rig);
+    rig.act(SetTempo(90.0));
+    let later = project(&rig);
+    assert_eq!(undo_all(&mut rig), [later, after.clone(), empty]);
+    rig.act(Redo);
+    assert_eq!(project(&rig), after);
+}
+
+#[test]
+fn each_take_is_a_step_of_its_own_however_it_ends() {
+    let mut rig = recording(100);
+    let mut projects = vec![project(&rig)];
+    for (track, end) in [(KICK, ToggleRecording), (SNARE, Stop), (TOM, Stop)] {
+        tap(&mut rig, track);
+        tap(&mut rig, track);
+        projects.insert(0, project(&rig));
+        rig.act(end).act(ToggleRecording);
+        if !rig.controller.state().playing {
+            rig.act(Play).render(100);
+        }
+    }
+    assert_eq!(undo_all(&mut rig), projects);
+}
+
+#[test]
+fn a_take_without_hits_is_not_an_undo_step() {
+    let mut rig = Rig::new(48_000.0);
+    rig.act(SetTempo(90.0)).act(Undo);
+    rig.act(ToggleRecording).act(Play).render(10_000).act(Stop);
+    rig.act(Redo);
+    assert_eq!(project(&rig).tempo, 90.0);
+}
+
+#[test]
+fn other_edits_during_a_take_are_part_of_it() {
+    let mut rig = Rig::new(48_000.0);
+    rig.act(SetTempo(90.0));
+    // Recording is on, but the take starts with playback.
+    rig.act(ToggleRecording).act(SetTempo(100.0));
+    let before = project(&rig);
+    rig.act(Play).render(100);
+    tap(&mut rig, KICK);
+    rig.act(BeginEdit)
+        .act(SetSwing(55.0))
+        .act(SetSwing(60.0))
+        .act(EndEdit);
+    rig.act(ToggleMute { track: TOM });
+    tap(&mut rig, SNARE);
+    rig.act(Stop);
+    let after = project(&rig);
+    let undone = undo_all(&mut rig);
+    assert_eq!(undone[..2], [after, before]);
+    // Before the take, every edit is a step of its own.
+    let tempos: Vec<_> = undone[1..].iter().map(|project| project.tempo).collect();
+    assert_eq!(tempos, [100.0, 90.0, 120.0]);
+}
+
+#[test]
+fn undo_during_a_take_takes_back_what_it_has_so_far_and_recording_goes_on() {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.act(SetTempo(120.0)).act(SetSwing(51.0));
+    let before = project(&rig);
+    rig.act(ToggleRecording).act(Play).render(100);
+    tap(&mut rig, KICK);
+    tap(&mut rig, KICK);
+    let so_far = project(&rig);
+    rig.act(BeginEdit).act(Undo).act(EndEdit);
+    assert_eq!(project(&rig), before);
+    assert!(rig.controller.state().recording && rig.controller.state().playing);
+    // It can be brought back.
+    rig.act(Redo);
+    assert_eq!(project(&rig), so_far);
+    rig.act(Undo);
+
+    // What is recorded from here on is one step.
+    tap(&mut rig, SNARE);
+    tap(&mut rig, SNARE);
+    rig.act(Stop);
+    let after = project(&rig);
+    assert_eq!(steps_on(&rig, KICK), []);
+    assert_eq!(undo_all(&mut rig), [after, before, Project::default()]);
+}
+
+#[test]
+fn a_drag_across_the_start_or_end_of_a_take_is_split_there_and_nowhere_else() {
+    let mut rig = Rig::new(48_000.0);
+    rig.act(Play).render(100);
+    rig.act(BeginEdit)
+        .act(SetTempo(121.0))
+        .act(SetTempo(122.0))
+        .act(ToggleRecording)
+        .act(SetTempo(123.0))
+        .act(EndEdit)
+        .act(BeginEdit)
+        .act(SetTempo(124.0))
+        .act(ToggleRecording)
+        .act(SetTempo(125.0))
+        .act(SetTempo(126.0))
+        .act(EndEdit)
+        .act(SetTempo(127.0));
+    let tempos: Vec<_> = undo_all(&mut rig).iter().map(|p| p.tempo).collect();
+    assert_eq!(tempos, [127.0, 126.0, 124.0, 122.0, 120.0]);
+}
+
+#[test]
+fn opening_or_creating_a_project_ends_the_take() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("beat");
+    recording(0).controller.save(&file).unwrap();
+    type Replace<'a> = &'a dyn Fn(&mut Controller);
+    let ways: [Replace; 3] = [
+        &|controller| controller.new_project(),
+        &|controller| controller.load_demo(),
+        &|controller| controller.open(&file).unwrap(),
+    ];
+    for replace in ways {
+        let mut rig = recording(100);
+        tap(&mut rig, KICK);
+        replace(&mut rig.controller);
+        let opened = project(&rig);
+        // The beat plays on, but hits are no longer recorded.
+        assert!(rig.controller.state().playing);
+        assert!(!rig.controller.state().recording);
+        tap(&mut rig, SNARE);
+        assert_eq!(undo_all(&mut rig), std::slice::from_ref(&opened));
+        assert!(!rig.controller.has_unsaved_changes());
+
+        // Edits are undone one by one again, and so is a new take.
+        rig.act(SetTempo(90.0)).act(SetTempo(91.0));
+        let before = project(&rig);
+        rig.act(ToggleRecording);
+        tap(&mut rig, COWBELL);
+        tap(&mut rig, COWBELL);
+        let undone = undo_all(&mut rig);
+        assert_eq!(undone.len(), 4);
+        assert_eq!((&undone[1], &undone[3]), (&before, &opened));
+    }
+}
+
+#[test]
+fn a_project_that_cannot_be_opened_leaves_the_take_going() {
+    let mut rig = recording(100);
+    tap(&mut rig, KICK);
+    let missing = std::path::Path::new("/no/such/beat");
+    assert!(rig.controller.open(missing).is_err());
+    tap(&mut rig, KICK);
+    let after = project(&rig);
+    assert!(rig.controller.state().recording);
+    assert_eq!(undo_all(&mut rig), [after, Project::default()]);
+}

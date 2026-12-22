@@ -19,6 +19,8 @@ pub(crate) struct Sequencer {
     origin: f64,
     /// Counted from the start of the run, across bars.
     next_step: u64,
+    /// The number of the latest step that each track was told to be silent on.
+    skipped: [Option<u64>; TRACKS],
 }
 
 impl Sequencer {
@@ -33,6 +35,7 @@ impl Sequencer {
             pattern: 0,
             origin: 0.0,
             next_step: 0,
+            skipped: [None; TRACKS],
         }
     }
 
@@ -40,6 +43,7 @@ impl Sequencer {
         self.playing = true;
         self.origin = now as f64;
         self.next_step = 0;
+        self.skipped = [None; TRACKS];
     }
 
     pub fn stop(&mut self) {
@@ -83,13 +87,32 @@ impl Sequencer {
         self.patterns[pattern].tracks[track].length = length;
     }
 
+    /// Makes a track silent on one step of this run, given by its number. Does
+    /// nothing if that step has already started.
+    pub fn skip(&mut self, track: usize, number: u64) {
+        self.skipped[track] = self.skipped[track].max(Some(number));
+    }
+
+    pub fn is_skipped(&self, track: usize, number: u64) -> bool {
+        self.skipped[track] == Some(number)
+    }
+
     /// A step of the pattern being played.
     pub fn step(&self, track: usize, step: usize) -> Step {
         self.patterns[self.pattern].tracks[track].steps[step]
     }
 
-    /// The frame at which the next step starts, if playing.
-    pub fn next_step_frame(&self) -> Option<u64> {
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    /// The number of the next step, counted from the start of the run.
+    pub fn next_step(&self) -> u64 {
+        self.next_step
+    }
+
+    /// The frame at which the next step starts, or would if playing.
+    pub fn next_step_frame(&self) -> u64 {
         let swung = !self.next_step.is_multiple_of(2);
         let steps = if swung {
             (self.next_step - 1) as f64 + self.swing_now / 50.0
@@ -97,7 +120,7 @@ impl Sequencer {
             self.next_step as f64
         };
         let start = self.origin + steps * self.step_frames();
-        self.playing.then_some(start.round() as u64)
+        start.round() as u64
     }
 
     /// Moves past the next step and returns which of its steps each track is on.

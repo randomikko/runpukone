@@ -41,6 +41,8 @@ pub const DEFAULT_SWING: f64 = 50.0;
 pub const VELOCITY_RANGE: std::ops::RangeInclusive<u8> = 1..=127;
 /// The velocity of a new step, and of a voice played by hand.
 pub const DEFAULT_VELOCITY: u8 = 100;
+/// The velocity of an accent played by hand.
+pub const ACCENT_VELOCITY: u8 = 127;
 
 /// Creates both halves of a core that renders at `sample_rate`.
 pub fn new_core(sample_rate: f64) -> (Controller, Renderer) {

@@ -19,6 +19,8 @@ pub struct Rig {
     pub left: Vec<f64>,
     pub right: Vec<f64>,
     pub hits: Vec<Hit>,
+    /// How many frames what is heard trails what has been rendered.
+    pub latency: usize,
     block: usize,
 }
 
@@ -35,6 +37,7 @@ impl Rig {
             left: vec![],
             right: vec![],
             hits: vec![],
+            latency: 0,
             block,
         }
     }
@@ -74,7 +77,8 @@ impl Rig {
             self.right.resize(stop, 0.0);
             self.renderer
                 .render(&mut self.left[start..], &mut self.right[start..]);
-            self.controller.update(stop as u64);
+            let heard = stop.saturating_sub(self.latency);
+            self.controller.update(heard as u64);
             self.hits.extend(self.controller.take_hits());
         }
         self
