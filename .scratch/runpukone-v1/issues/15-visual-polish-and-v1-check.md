@@ -6,14 +6,14 @@
 
 **Blocked by:** 02 (Follow the Mac's audio output), 08 (Autosave and crash recovery), 10 (Probability and ratchet), 11 (Live recording), 14 (WAV export), 16 (Edit one pattern while another plays)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] The look is a dark, flat panel: the 8-track grid in the middle, knobs for the selected track below it and one strong accent colour, with no imitation metal or wood
 - [x] Labels are in English and use the glossary's terms
 - [x] Velocity, probability, ratchet, inactive steps, playheads, mute, solo, and the playing and queued patterns can all be read at a glance
-- [ ] The user has approved the look
-- [ ] A beat has been made from scratch, played with live pattern switching, saved, reopened and exported to a DAW
-- [ ] A 10-minute playback while using the interface has no audible clicks or dropouts
+- [x] The user has approved the look
+- [x] A beat has been made from scratch, played with live pattern switching, saved, reopened and exported to a DAW
+- [x] A 10-minute playback while using the interface has no audible clicks or dropouts
 - [x] Every user story in the spec has been checked, and any gaps are recorded as new tickets
 
 ## For the user
@@ -77,7 +77,7 @@ How it was checked: the window was run off-screen with simulated clicks, drags a
 | 5 | Core tests | Met |
 | 6 | Core tests; window run, by dragging and typing | Met |
 | 7 | Core tests; window run | Met |
-| 8 | Core tests of timing, clicks and memory use; silent 10-minute run | Met as far as can be measured. **Listening is left to the user** |
+| 8 | Core tests of timing, clicks and memory use; silent 10-minute run | Met. The user has listened for 10 minutes |
 | 9 | Window run | Met |
 | 10 | Core tests | Met |
 | 11 | Core tests; window run | Met |
@@ -122,11 +122,11 @@ How it was checked: the window was run off-screen with simulated clicks, drags a
 | 50 | Core tests; window run | Met |
 | 51 | Core tests; window run | Met |
 | 52 | Core tests; window run | Met |
-| 53 | Core tests; the lengths read with `afinfo` | Met. **Lining up in a DAW is left to the user** (ticket 14) |
+| 53 | Core tests; the lengths read with `afinfo` | Met. The user has lined them up in a DAW (ticket 14) |
 | 54 | Core tests; window run | Met |
 | 55 | Core tests | Met |
 | 56 | Code; silent run on the real output | Met |
-| 57 | Code; ticket 02 moved between two outputs in a silent test | **Open:** a change made in macOS is left to the user (ticket 02) |
+| 57 | Code; ticket 02 moved between two outputs in a silent test | Met. The user has changed the output in macOS (ticket 02) |
 | 58 | Core tests | Met |
 
 One run went from an empty project to WAV files: steps, recorded hits, a second pattern prepared while the first one played, a switch at the bar, saving, a bad file, reopening, a stereo mix and track files.
@@ -134,3 +134,5 @@ One run went from an empty project to WAV files: steps, recorded hits, a second 
 A silent run played for 10 and a half minutes on the Mac's default output, in a real window placed outside the screen, while other builds and tests ran. Simulated input turned knobs, dragged steps, switched patterns, changed the tempo, played the keys and recorded, 2264 times in all. The Mac reported no dropouts, the longest wait between two frames was 20 ms, and the beat never stopped. The sound was replaced with silence at the very end, so this says nothing about audible clicks. The run used the new look from just before the last two small changes: a darker grey for muted hits, and the export box that stays still.
 
 One gap was recorded, ticket 17: there is no app to open from Finder. No user story asks for it.
+
+The user approved the look and confirmed the other checks on 2026-12-22.

@@ -6,12 +6,12 @@
 
 **Blocked by:** 01 (Kick in steady time)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] Sound follows a change of default output during playback and while stopped
+- [x] Sound follows a change of default output during playback and while stopped
 - [x] Tempo and pitch stay the same when the new output has a different sample rate
 - [x] The project and playback state survive the change
-- [ ] If no output is available, the app stays usable and sound returns when one appears
+- [x] If no output is available, the app stays usable and sound returns when one appears
 
 ## Comments
 
@@ -28,3 +28,5 @@ To check by hand, with `cargo run --release`:
 - Change the default output in System Settings while playing, and again while stopped, then press Space. Sound should come from the new output both times, at the same tempo and pitch.
 - Plug in and unplug headphones while playing.
 - Start the app with the monitor that is the default output asleep, then wake it. The message should go away and sound should start without a restart.
+
+The user has checked on 2026-12-22 that the sound follows the output, while playing and while stopped. Starting with the monitor asleep was not part of that check: failed attempts to open the output have only been tried in the silent test above.

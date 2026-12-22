@@ -6,7 +6,7 @@
 
 **Blocked by:** 09 (16 patterns with live switching), 12 (Reverb and delay), 13 (Master drive and limiter)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] I choose the pattern, the number of bars, and stereo mix or separate track files
 - [x] 24-bit is the default and 32-bit float is an option, both at 48 kHz
@@ -18,7 +18,7 @@
 - [x] A failed export gives a clear message and leaves no partial files that look finished
 - [x] The interface stays responsive during export
 - [x] Core tests cover length, alignment, format and tail
-- [ ] The files open and line up in a DAW
+- [x] The files open and line up in a DAW
 
 ## Comments
 
@@ -54,3 +54,5 @@ To check by hand, with `cargo run --release`:
 - Export separate tracks and drag them all into a DAW at the same place. They should start together, have the same length and line up with the DAW's grid at the project's tempo.
 - Open a stereo mix in the DAW too, in 24-bit and in 32-bit float. It should sound like the app.
 - The folder dialog opens on the window, and a new folder can be made in it.
+
+The user has checked on 2026-12-22 that separate tracks line up in a DAW and that the stereo mix sounds like the app.

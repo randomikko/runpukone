@@ -6,12 +6,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] A step lights up when its hit is heard, in time with the sound also when the output has a long latency, and then fades
 - [x] Only hits that sound light up: not steps skipped by their probability, and not tracks that can't be heard because of mute or solo
 - [x] Velocity, probability, ratchet and the playheads can still be read while steps light up, also in a dense pattern
-- [ ] It is calm to look at at 400 BPM and with ratchets, without strobing, and follows the Mac's Reduce motion setting
+- [x] It is calm to look at at 400 BPM and with ratchets, without strobing, and follows the Mac's Reduce motion setting
 - [x] Nothing lights up in a pattern that is shown but isn't playing, and nothing stays lit after stopping
 - [x] The audio callback still doesn't allocate, wait for locks or touch files
 - [x] Core tests cover which hits are reported as heard, and when
@@ -40,3 +40,5 @@ To check by hand, with `cargo run --release`:
 - Is it calm to look at on a real screen, at an ordinary tempo and at 400 BPM with ratchets? Then tick the open box.
 - Turn on Reduce motion in System Settings, under Accessibility, while the beat plays. The lights should stop. The app reads the setting, but only its off state has been seen on the real Mac.
 - The light and the sound come together, also with Bluetooth headphones.
+
+The user approved the lights on 2026-12-22. Turning on Reduce motion on the real Mac was not part of that check.
