@@ -45,3 +45,7 @@ _Avoid_: Preset, sound bank
 **Project**:
 The saved whole: 16 patterns, one kit, the effects settings, the tempo and the swing.
 _Avoid_: Song, session
+
+**Recovery file**:
+The app's own copy of unsaved work, there only so that a crash doesn't lose it. It is never the file the user saved.
+_Avoid_: Backup, autosave file

@@ -374,7 +374,7 @@ fn the_output_is_valid_and_the_tail_ends_however_the_settings_move() {
             rig.act(action);
         }
         rig.act(some_tempo(i));
-        if i % 3 == 0 {
+        if i.is_multiple_of(3) {
             rig.act(SetReverb(Reverb {
                 decay: 0.0,
                 tone: 0.0,

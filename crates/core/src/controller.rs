@@ -147,8 +147,9 @@ pub struct Controller {
     heard: u64,
     run: u64,
     state: State,
-    /// The project as it was last saved, opened or started.
-    saved: Project,
+    /// The project as it was last saved, opened or started. Restored work has
+    /// not been any of those.
+    saved: Option<Project>,
     history: History,
 }
 
@@ -170,7 +171,7 @@ impl Controller {
                 project: Project::default(),
                 playheads: None,
             },
-            saved: Project::default(),
+            saved: Some(Project::default()),
             history: History::new(Project::default()),
         }
     }
@@ -330,17 +331,23 @@ impl Controller {
         Ok(())
     }
 
+    /// Goes on with work that was never saved, and so is unsaved from the start.
+    pub(crate) fn restore(&mut self, project: Project) {
+        self.replace_project(project);
+        self.saved = None;
+    }
+
     /// Saves the project as a file. If that fails, a file that was there
     /// before is still there as it was.
     pub fn save(&mut self, path: &Path) -> io::Result<()> {
         self.state.project.write(path)?;
-        self.saved = self.state.project.clone();
+        self.saved = Some(self.state.project.clone());
         Ok(())
     }
 
     /// Whether the project differs from the one last saved, opened or started.
     pub fn has_unsaved_changes(&self) -> bool {
-        self.state.project != self.saved
+        self.saved.as_ref() != Some(&self.state.project)
     }
 
     /// Takes in what the renderer has reported. `heard` is the frame now
@@ -506,7 +513,7 @@ impl Controller {
         self.history.set_taking(false, &self.state.project);
         self.set_project(project);
         self.clear_history();
-        self.saved = self.state.project.clone();
+        self.saved = Some(self.state.project.clone());
     }
 
     fn clear_playheads(&mut self) {

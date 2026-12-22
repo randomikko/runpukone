@@ -4,9 +4,12 @@ mod files;
 mod quit;
 mod ui;
 
+use std::path::PathBuf;
+
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    let recovery_folder = recovery_folder();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(ui::WINDOW_SIZE)
@@ -16,6 +19,16 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Runpukone",
         options,
-        Box::new(|cc| Ok(Box::new(ui::App::new(&cc.egui_ctx)))),
+        Box::new(move |cc| Ok(Box::new(ui::App::new(&cc.egui_ctx, &recovery_folder)))),
     )
+}
+
+/// Where copies of unsaved work are kept. The environment variable is for
+/// trying things out without touching the user's own.
+fn recovery_folder() -> PathBuf {
+    if let Some(folder) = std::env::var_os("RUNPUKONE_RECOVERY_FOLDER") {
+        return folder.into();
+    }
+    let home = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
+    home.join("Library/Application Support/Runpukone/Recovery")
 }
