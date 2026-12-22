@@ -17,7 +17,7 @@ use crate::audio::AudioOutput;
 use crate::files::{Files, Request};
 use crate::quit;
 
-pub const WINDOW_SIZE: Vec2 = vec2(960.0, 630.0);
+pub const WINDOW_SIZE: Vec2 = vec2(960.0, 654.0);
 
 pub const PANEL: Color32 = Color32::from_rgb(0x17, 0x18, 0x1b);
 const STEP_OFF: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x32);
@@ -299,6 +299,7 @@ impl App {
         const SIZE: Vec2 = vec2(30.0, 28.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
+            ui.set_min_height(SIZE.y);
             ui.colored_label(TEXT_DIM, "Pattern");
             for pattern in 0..PATTERNS {
                 let (rect, response) = ui.allocate_exact_size(SIZE, Sense::click());
