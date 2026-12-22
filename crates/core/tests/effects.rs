@@ -646,3 +646,83 @@ fn effects_settings_stay_within_their_ranges() {
         assert_eq!(effects.sends[2], before.sends[2]);
     }
 }
+
+#[test]
+fn switching_the_pattern_leaves_the_tails_alone() {
+    // The switch comes at 96 000, so the playing goes on for longer here.
+    let render = |switch: bool| {
+        let mut rig = Rig::new(48_000.0);
+        let sends = Sends {
+            reverb: 100.0,
+            delay: 100.0,
+        };
+        rig.act(SetSends {
+            track: SNARE,
+            sends,
+        });
+        rig.track_steps(SNARE, &[15]);
+        // The other pattern is empty, and the first one is silent from step 1.
+        rig.act(Play).render(50_000);
+        if switch {
+            rig.act(ChoosePattern(1));
+        }
+        rig.render(130_000);
+        assert_eq!(rig.controller.state().pattern, usize::from(switch));
+        rig.left
+    };
+    let switched = render(true);
+    assert!(switched == render(false));
+    assert!(peak(&switched[97_000..]) > 0.01);
+}
+
+#[test]
+fn opening_a_project_does_not_cut_off_the_tails_or_click() {
+    // A project without steps or sends, whose effects are set differently.
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Beat.runpukone");
+    let mut other = Rig::new(48_000.0);
+    other
+        .act(SetTempo(90.0))
+        .act(SetReverb(Reverb {
+            decay: 60.0,
+            tone: 30.0,
+        }))
+        .act(one_echo(NoteLength::Eighth))
+        .controller
+        .save(&path)
+        .unwrap();
+
+    // It opens in the middle of the first echo of a kick, at 18 000.
+    let moment = 22_800;
+    let render = |open: &dyn Fn(&mut Rig)| {
+        let mut rig = Rig::with_block(48_000.0, 48);
+        let sends = Sends {
+            reverb: 100.0,
+            delay: 100.0,
+        };
+        rig.act(SetSends { track: KICK, sends });
+        rig.steps(&[0]).act(Play).render(moment);
+        open(&mut rig);
+        assert!(rig.controller.state().playing);
+        rig.render(60_000);
+        rig.left
+    };
+    let still = render(&|_| {});
+    let emptied = render(&|rig| rig.controller.new_project());
+    let opened = render(&|rig| rig.controller.open(&path).unwrap());
+    for changed in [&emptied, &opened] {
+        assert!(changed[..moment] == still[..moment]);
+        let near = moment - 1..moment + 4800;
+        let (jump, allowed) = (
+            biggest_jump(&changed[near.clone()]),
+            biggest_jump(&still[near.clone()]),
+        );
+        assert!(jump < 1.5 * allowed, "{jump} over {allowed}");
+        assert!(loudness(&changed[near.clone()]) > 0.5 * loudness(&still[near]));
+    }
+    // The default effects are those that rang before, so the later echoes and
+    // the reverb are as they would have been.
+    let later = moment + 4800..80_000;
+    let ratio = loudness(&emptied[later.clone()]) / loudness(&still[later]);
+    assert!((0.9..1.1).contains(&ratio), "{ratio}");
+}

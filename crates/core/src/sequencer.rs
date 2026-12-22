@@ -1,9 +1,10 @@
 //! Decides when steps start and which hits they give. Knows nothing about
 //! sound.
 
+use crate::messages::RunStep;
 use crate::pattern::{Pattern, Step};
 use crate::random::Random;
-use crate::{DEFAULT_SWING, DEFAULT_TEMPO, TRACKS};
+use crate::{DEFAULT_SWING, DEFAULT_TEMPO, PATTERNS, STEPS, TRACKS};
 
 /// Every step, however long, is divided evenly into this many ticks. It is a
 /// multiple of every ratchet, so all hits fall on a tick.
@@ -17,7 +18,13 @@ pub(crate) struct Sequencer {
     /// The swing of the two steps being played. Changes wait for the next two,
     /// so that a step never falls between its old place and its new one.
     swing_now: f64,
-    pattern: Pattern,
+    patterns: [Pattern; PATTERNS],
+    /// The pattern being played.
+    pattern: usize,
+    /// The number of the step on which it started.
+    pattern_start: u64,
+    /// The pattern to play from the next bar on.
+    chosen: usize,
     /// Where step 0 of this run falls, in fractional frames. All steps are
     /// placed from here, so rounding never accumulates.
     origin: f64,
@@ -27,8 +34,8 @@ pub(crate) struct Sequencer {
     /// What each track does in the step being played.
     turns: [Turn; TRACKS],
     random: Random,
-    /// The number of the latest step that each track was told to be silent on.
-    skipped: [Option<u64>; TRACKS],
+    /// The latest step that each track was told to be silent on.
+    skipped: [Option<RunStep>; TRACKS],
 }
 
 /// What a track does in one step, settled when the step starts so that its hits
@@ -51,7 +58,10 @@ impl Sequencer {
             tempo: DEFAULT_TEMPO,
             swing: DEFAULT_SWING,
             swing_now: DEFAULT_SWING,
-            pattern: Pattern::EMPTY,
+            patterns: [Pattern::EMPTY; PATTERNS],
+            pattern: 0,
+            pattern_start: 0,
+            chosen: 0,
             origin: 0.0,
             next_tick: 0,
             turns: [Turn::default(); TRACKS],
@@ -60,8 +70,11 @@ impl Sequencer {
         }
     }
 
-    pub fn play(&mut self, now: u64) {
+    pub fn play(&mut self, pattern: usize, now: u64) {
         self.playing = true;
+        self.pattern = pattern;
+        self.pattern_start = 0;
+        self.chosen = pattern;
         self.origin = now as f64;
         self.next_tick = 0;
         self.skipped = [None; TRACKS];
@@ -69,6 +82,20 @@ impl Sequencer {
 
     pub fn stop(&mut self) {
         self.playing = false;
+    }
+
+    /// Changes to another pattern at the end of the bar.
+    pub fn choose_pattern(&mut self, pattern: usize) {
+        self.chosen = pattern;
+    }
+
+    /// Changes to another pattern at once, keeping the place in the bar. The
+    /// step being played has no more hits, because they were the old pattern's.
+    pub fn go_to_pattern(&mut self, pattern: usize) {
+        self.pattern = pattern;
+        self.chosen = pattern;
+        self.skipped = [None; TRACKS];
+        self.turns = [Turn::default(); TRACKS];
     }
 
     /// Changes tempo at `now`, keeping the position within the current step.
@@ -100,22 +127,28 @@ impl Sequencer {
         self.origin = now as f64 - steps_elapsed * self.step_frames();
     }
 
-    pub fn set_step(&mut self, track: usize, step: usize, to: Step) {
-        self.pattern.tracks[track].steps[step] = to;
+    pub fn set_pattern(&mut self, pattern: usize, to: Pattern) {
+        self.patterns[pattern] = to;
     }
 
-    pub fn set_track_length(&mut self, track: usize, length: usize) {
-        self.pattern.tracks[track].length = length;
+    pub fn set_step(&mut self, pattern: usize, track: usize, step: usize, to: Step) {
+        self.patterns[pattern].tracks[track].steps[step] = to;
     }
 
-    /// Makes a track silent on one step of this run, given by its number. Does
-    /// nothing if that step has already started.
-    pub fn skip(&mut self, track: usize, number: u64) {
-        self.skipped[track] = self.skipped[track].max(Some(number));
+    pub fn set_track_length(&mut self, pattern: usize, track: usize, length: usize) {
+        self.patterns[pattern].tracks[track].length = length;
     }
 
-    fn is_skipped(&self, track: usize, number: u64) -> bool {
-        self.skipped[track] == Some(number)
+    /// Makes a track silent on one step of this run. Does nothing if that step
+    /// has already started, or if another pattern is playing by then.
+    pub fn skip(&mut self, track: usize, step: RunStep) {
+        if self.skipped[track].is_none_or(|latest| latest.number <= step.number) {
+            self.skipped[track] = Some(step);
+        }
+    }
+
+    fn is_skipped(&self, track: usize, step: RunStep) -> bool {
+        self.skipped[track] == Some(step)
     }
 
     pub fn is_playing(&self) -> bool {
@@ -145,13 +178,12 @@ impl Sequencer {
         (self.origin + steps * self.step_frames()).round() as u64
     }
 
-    /// Moves to the next tick. If a step starts there, returns its number,
-    /// counted from the start of the run, and which of its steps each track is
-    /// on.
+    /// Moves to the next tick. If a step starts there, returns it and which of
+    /// its steps each track is on.
     ///
-    /// That follows from the time since the start alone, so a track whose
-    /// length is changed and changed back is where it would have been anyway.
-    pub fn advance(&mut self) -> Option<(u64, [usize; TRACKS])> {
+    /// The first step of a bar is where the pattern changes, if another has been
+    /// chosen. All that the old one had left to play has been played by then.
+    pub fn advance(&mut self) -> Option<(RunStep, [usize; TRACKS])> {
         let tick = self.next_tick;
         self.next_tick += 1;
         if !tick.is_multiple_of(TICKS) {
@@ -161,15 +193,24 @@ impl Sequencer {
         if number.is_multiple_of(2) {
             self.swing_now = self.swing;
         }
-        for track in 0..TRACKS {
-            self.turns[track] = self.turn(track, number);
+        if number.is_multiple_of(STEPS as u64) && self.chosen != self.pattern {
+            self.pattern = self.chosen;
+            self.pattern_start = number;
         }
-        Some((number, self.turns.map(|turn| turn.step)))
+        let step = RunStep {
+            number,
+            pattern: self.pattern,
+            pattern_start: self.pattern_start,
+        };
+        for track in 0..TRACKS {
+            self.turns[track] = self.turn(track, step);
+        }
+        Some((step, self.turns.map(|turn| turn.step)))
     }
 
-    fn turn(&mut self, track: usize, number: u64) -> Turn {
-        let pattern = &self.pattern.tracks[track];
-        let step = (number % pattern.length as u64) as usize;
+    fn turn(&mut self, track: usize, at: RunStep) -> Turn {
+        let pattern = &self.patterns[at.pattern].tracks[track];
+        let step = at.on_track(pattern);
         let Step {
             on,
             probability,
@@ -178,7 +219,7 @@ impl Sequencer {
         } = pattern.steps[step];
         // A skipped step has been played by hand already, so it sounds whatever
         // its probability.
-        let skipped = self.is_skipped(track, number);
+        let skipped = self.is_skipped(track, at);
         let sounding = on && (skipped || self.random.chance(probability));
         let hits = if sounding && !skipped { ratchet } else { 0 };
         Turn {
@@ -192,7 +233,7 @@ impl Sequencer {
     /// has been turned off or left outside the track since it started.
     pub fn is_sounding(&self, track: usize) -> bool {
         let Turn { step, sounding, .. } = self.turns[track];
-        let pattern = &self.pattern.tracks[track];
+        let pattern = &self.patterns[self.pattern].tracks[track];
         sounding && pattern.steps[step].on && step < pattern.length
     }
 
@@ -202,7 +243,7 @@ impl Sequencer {
         let Turn { step, hits, .. } = self.turns[track];
         let tick = (self.next_tick - 1) % TICKS;
         let due = hits > 0 && (tick * u64::from(hits)).is_multiple_of(TICKS);
-        let velocity = self.pattern.tracks[track].steps[step].velocity;
+        let velocity = self.patterns[self.pattern].tracks[track].steps[step].velocity;
         (due && self.is_sounding(track)).then_some((step, velocity))
     }
 

@@ -8,25 +8,34 @@ use crate::demo;
 use crate::effects::{DRIVE_RANGE, Delay, Effects, Reverb, Sends};
 use crate::history::History;
 use crate::kit::Knob;
-use crate::messages::{Command, Hit, Report};
-use crate::pattern::Step;
+use crate::messages::{COMMANDS, Command, Hit, Report, RunStep};
+use crate::pattern::{Pattern, Step};
 use crate::project::Project;
 use crate::project_file::OpenError;
 use crate::{
-    ACCENT_VELOCITY, DEFAULT_VELOCITY, PROBABILITY_RANGE, RATCHET_RANGE, STEPS, SWING_RANGE,
-    TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+    ACCENT_VELOCITY, DEFAULT_VELOCITY, PATTERNS, PROBABILITY_RANGE, RATCHET_RANGE, STEPS,
+    SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
 };
+
+/// The one that a project opens with.
+const FIRST_PATTERN: usize = 0;
 
 /// Everything a person can do to the drum machine.
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
-    /// Starts from step 1, also when already playing.
+    /// Starts from step 1, also when already playing, with the pattern that is
+    /// queued, if any.
     Play,
+    /// Goes to the pattern that is queued, if any.
     Stop,
     /// Beats per minute, kept within [`TEMPO_RANGE`].
     SetTempo(f64),
     /// In percent, kept within [`SWING_RANGE`].
     SetSwing(f64),
+    /// Chooses a pattern, counted from 0. While playing, it is queued and starts
+    /// at the end of the bar, and choosing the one that is playing cancels
+    /// whichever was queued. While stopped, it is shown at once.
+    ChoosePattern(usize),
     ToggleStep {
         track: usize,
         step: usize,
@@ -102,7 +111,9 @@ pub enum Action {
     /// beginning another one ends this one.
     BeginEdit,
     EndEdit,
-    /// Takes back the latest edit to the project. Playback goes on, and so does
+    /// Takes back the latest edit to the project. While stopped, this shows the
+    /// pattern that it changes: see also
+    /// [`Controller::take_changed_unseen`]. Playback goes on, and so does
     /// recording: during a take this takes back what it has done so far.
     Undo,
     /// Brings back the latest edit that was undone, unless the project has been
@@ -117,15 +128,26 @@ pub struct State {
     /// Whether voices played by hand are recorded while playing.
     pub recording: bool,
     pub project: Project,
+    /// The pattern that is shown and edited, counted from 0. While playing, it
+    /// is the one being heard.
+    pub pattern: usize,
+    /// The pattern that comes next, if it is another one.
+    pub queued: Option<usize>,
     /// The step being heard right now on each track, while playing.
     pub playheads: Option<[usize; TRACKS]>,
+}
+
+impl State {
+    /// The pattern that is shown and edited.
+    pub fn shown_pattern(&self) -> &Pattern {
+        &self.project.patterns[self.pattern]
+    }
 }
 
 /// A step that the renderer has started.
 #[derive(Clone, Copy)]
 struct StartedStep {
-    /// Counted from the start of the run, across bars.
-    number: u64,
+    step: RunStep,
     frame: u64,
     playheads: [usize; TRACKS],
 }
@@ -133,8 +155,10 @@ struct StartedStep {
 /// The interface's half of the core.
 pub struct Controller {
     commands: Producer<Command>,
-    /// Commands that did not fit in the queue, waiting for the next chance.
-    unsent: VecDeque<Command>,
+    /// The commands of the action being applied.
+    batch: Vec<Command>,
+    /// Batches that did not fit in the queue, waiting for the next chance.
+    unsent: VecDeque<Vec<Command>>,
     reports: Consumer<Report>,
     hits: Vec<Hit>,
     /// The latest step to have been heard in this run.
@@ -146,6 +170,12 @@ pub struct Controller {
     /// The frame that was being heard at the latest update.
     heard: u64,
     run: u64,
+    /// Counts the projects that have been opened or started.
+    project: u64,
+    /// The latest pattern to have been chosen: the one that is shown, or the one
+    /// that is queued.
+    chosen: usize,
+    changed_unseen: Vec<usize>,
     state: State,
     /// The project as it was last saved, opened or started. Restored work has
     /// not been any of those.
@@ -157,6 +187,7 @@ impl Controller {
     pub(crate) fn new(commands: Producer<Command>, reports: Consumer<Report>) -> Self {
         Self {
             commands,
+            batch: Vec::new(),
             unsent: VecDeque::new(),
             reports,
             hits: Vec::new(),
@@ -165,10 +196,15 @@ impl Controller {
             next_frame: 0,
             heard: 0,
             run: 0,
+            project: 0,
+            chosen: 0,
+            changed_unseen: Vec::new(),
             state: State {
                 playing: false,
                 recording: false,
                 project: Project::default(),
+                pattern: 0,
+                queued: None,
                 playheads: None,
             },
             saved: Some(Project::default()),
@@ -186,12 +222,17 @@ impl Controller {
                 self.clear_playheads();
                 self.run += 1;
                 self.state.playing = true;
-                self.send(Command::Play { run: self.run });
+                self.show_pattern(self.chosen);
+                self.send(Command::Play {
+                    run: self.run,
+                    pattern: self.chosen,
+                });
             }
             Action::Stop => {
                 self.clear_playheads();
                 self.state.playing = false;
                 self.state.recording = false;
+                self.show_pattern(self.chosen);
                 self.send(Command::Stop);
             }
             Action::SetTempo(bpm) => {
@@ -208,8 +249,12 @@ impl Controller {
                     self.send(Command::SetSwing(percent));
                 }
             }
+            Action::ChoosePattern(pattern) => {
+                assert!(pattern < PATTERNS, "no pattern {pattern}");
+                self.choose_pattern(pattern);
+            }
             Action::ToggleStep { track, step } => {
-                self.edit_step(track, step, |step| step.on = !step.on);
+                self.edit_step(self.state.pattern, track, step, |step| step.on = !step.on);
             }
             Action::SetVelocity {
                 track,
@@ -217,7 +262,9 @@ impl Controller {
                 velocity,
             } => {
                 let velocity = velocity.clamp(*VELOCITY_RANGE.start(), *VELOCITY_RANGE.end());
-                self.edit_step(track, step, |step| step.velocity = velocity);
+                self.edit_step(self.state.pattern, track, step, |step| {
+                    step.velocity = velocity
+                });
             }
             Action::SetProbability {
                 track,
@@ -226,7 +273,9 @@ impl Controller {
             } => {
                 let (min, max) = PROBABILITY_RANGE.into_inner();
                 let probability = probability.clamp(min, max);
-                self.edit_step(track, step, |step| step.probability = probability);
+                self.edit_step(self.state.pattern, track, step, |step| {
+                    step.probability = probability
+                });
             }
             Action::SetRatchet {
                 track,
@@ -234,12 +283,19 @@ impl Controller {
                 ratchet,
             } => {
                 let ratchet = ratchet.clamp(*RATCHET_RANGE.start(), *RATCHET_RANGE.end());
-                self.edit_step(track, step, |step| step.ratchet = ratchet);
+                self.edit_step(self.state.pattern, track, step, |step| {
+                    step.ratchet = ratchet
+                });
             }
             Action::SetTrackLength { track, length } => {
                 let length = length.clamp(1, STEPS);
-                self.state.project.pattern.tracks[track].length = length;
-                self.send(Command::SetTrackLength { track, length });
+                let pattern = self.state.pattern;
+                self.state.project.patterns[pattern].tracks[track].length = length;
+                self.send(Command::SetTrackLength {
+                    pattern,
+                    track,
+                    length,
+                });
             }
             Action::PlayVoice { track } => self.play_by_hand(track, DEFAULT_VELOCITY),
             Action::PlayAccent { track } => self.play_by_hand(track, ACCENT_VELOCITY),
@@ -294,18 +350,19 @@ impl Controller {
             Action::EndEdit => self.history.end(&self.state.project),
             Action::Undo => {
                 if let Some(project) = self.history.undo(&self.state.project) {
-                    self.set_project(project);
+                    self.go_to(project);
                 }
             }
             Action::Redo => {
                 if let Some(project) = self.history.redo(&self.state.project) {
-                    self.set_project(project);
+                    self.go_to(project);
                 }
             }
         }
         let taking = self.state.playing && self.state.recording;
         self.history.set_taking(taking, &self.state.project);
         self.history.follow(&self.state.project);
+        self.send_batch();
     }
 
     /// Makes the project as it is now the furthest that undo goes back, as
@@ -358,15 +415,19 @@ impl Controller {
             match report {
                 Report::StepStarted {
                     run,
-                    number,
+                    project,
+                    mut step,
                     frame,
                     next_frame,
                     playheads,
                 } => {
                     if self.state.playing && run == self.run {
                         self.next_frame = next_frame;
+                        if project != self.project {
+                            step.pattern = FIRST_PATTERN;
+                        }
                         self.coming_steps.push_back(StartedStep {
-                            number,
+                            step,
                             frame,
                             playheads,
                         });
@@ -381,13 +442,21 @@ impl Controller {
             }
         }
         self.heard = heard;
-        while let Some(&step) = self.coming_steps.front()
-            && step.frame <= heard
+        while let Some(&started) = self.coming_steps.front()
+            && started.frame <= heard
         {
-            self.heard_step = Some(step);
-            self.state.playheads = Some(step.playheads);
+            self.heard_step = Some(started);
+            self.state.playheads = Some(started.playheads);
+            self.show_pattern(started.step.pattern);
             self.coming_steps.pop_front();
         }
+    }
+
+    /// The patterns that undo and redo have changed since the last call, apart
+    /// from the one that was shown. The user can't see such a change unless
+    /// told.
+    pub fn take_changed_unseen(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.changed_unseen)
     }
 
     /// The hits reported since the last call.
@@ -403,7 +472,7 @@ impl Controller {
         let Project {
             tempo,
             swing,
-            pattern,
+            patterns,
             kit,
             silencing,
             effects,
@@ -429,17 +498,12 @@ impl Controller {
         if drive != old.effects.drive {
             self.send(Command::SetDrive(drive));
         }
+        for (pattern, to) in patterns.into_iter().enumerate() {
+            if to != old.patterns[pattern] {
+                self.send(Command::SetPattern { pattern, to });
+            }
+        }
         for track in 0..TRACKS {
-            let (to, from) = (&pattern.tracks[track], &old.pattern.tracks[track]);
-            for (step, to) in to.steps.into_iter().enumerate() {
-                if to != from.steps[step] {
-                    self.send(Command::SetStep { track, step, to });
-                }
-            }
-            if to.length != from.length {
-                let length = to.length;
-                self.send(Command::SetTrackLength { track, length });
-            }
             for &knob in Knob::of(track) {
                 let value = kit.get(track, knob);
                 if value != old.kit.get(track, knob) {
@@ -461,50 +525,115 @@ impl Controller {
         }
     }
 
-    fn edit_step(&mut self, track: usize, step: usize, edit: impl FnOnce(&mut Step)) {
-        let to = &mut self.state.project.pattern.tracks[track].steps[step];
+    fn choose_pattern(&mut self, pattern: usize) {
+        self.chosen = pattern;
+        if self.state.playing {
+            self.send(Command::ChoosePattern(pattern));
+            self.show_pattern(self.state.pattern);
+        } else {
+            self.show_pattern(pattern);
+        }
+    }
+
+    /// Shows a pattern. If it isn't the one chosen, that one is still to come.
+    fn show_pattern(&mut self, pattern: usize) {
+        self.state.pattern = pattern;
+        self.state.queued = (self.chosen != pattern).then_some(self.chosen);
+    }
+
+    /// Undoes or redoes an edit, making sure that the user can tell what
+    /// changed.
+    fn go_to(&mut self, project: Project) {
+        let before = self.state.project.patterns;
+        self.set_project(project);
+        let after = &self.state.project.patterns;
+        let mut changed: Vec<_> = (0..PATTERNS).filter(|&i| before[i] != after[i]).collect();
+        if !self.state.playing
+            && !changed.contains(&self.state.pattern)
+            && let Some(&first) = changed.first()
+        {
+            self.choose_pattern(first);
+        }
+        changed.retain(|&pattern| pattern != self.state.pattern);
+        self.changed_unseen.append(&mut changed);
+        self.changed_unseen.sort();
+        self.changed_unseen.dedup();
+    }
+
+    fn edit_step(
+        &mut self,
+        pattern: usize,
+        track: usize,
+        step: usize,
+        edit: impl FnOnce(&mut Step),
+    ) {
+        let to = &mut self.state.project.patterns[pattern].tracks[track].steps[step];
         edit(to);
         let to = *to;
-        self.send(Command::SetStep { track, step, to });
+        self.send(Command::SetStep {
+            pattern,
+            track,
+            step,
+            to,
+        });
     }
 
     fn play_by_hand(&mut self, track: usize, velocity: u8) {
         assert!(track < TRACKS, "no track {track}");
         let recorded = self.state.recording && self.state.playing;
-        let number = recorded.then(|| self.nearest_step());
+        let step = recorded.then(|| self.nearest_step());
         self.send(Command::PlayVoice {
             track,
             velocity,
-            instead_of: number,
+            instead_of: step,
         });
-        if let Some(number) = number {
-            self.record(track, number, velocity);
+        if let Some(step) = step {
+            self.record(track, step, velocity);
         }
     }
 
-    /// Puts a hit on the grid, on the step that the track is on when step
-    /// `number` of the run plays.
-    fn record(&mut self, track: usize, number: u64, velocity: u8) {
-        let length = self.state.project.pattern.tracks[track].length as u64;
-        let step = (number % length) as usize;
-        self.edit_step(track, step, |step| {
+    /// Puts a hit on the grid, on the step that the track is on when `at` plays.
+    fn record(&mut self, track: usize, at: RunStep, velocity: u8) {
+        let step = at.on_track(&self.state.project.patterns[at.pattern].tracks[track]);
+        self.edit_step(at.pattern, track, step, |step| {
             step.on = true;
             step.velocity = velocity;
         });
     }
 
-    /// The number of the step whose start is nearest in time to what is being
-    /// heard.
-    fn nearest_step(&self) -> u64 {
+    /// The step whose start is nearest in time to what is being heard.
+    fn nearest_step(&self) -> RunStep {
         // Before the first step is heard, that is the only one near.
         let Some(latest) = self.heard_step else {
-            return 0;
+            return RunStep {
+                number: 0,
+                pattern: self.state.pattern,
+                pattern_start: 0,
+            };
         };
         let next = self.coming_steps.front();
         let next_frame = next.map_or(self.next_frame, |step| step.frame);
         let since = self.heard.abs_diff(latest.frame);
         let until = self.heard.abs_diff(next_frame);
-        latest.number + u64::from(until < since)
+        match next {
+            _ if since <= until => latest.step,
+            Some(next) => next.step,
+            None => self.step_after(latest.step),
+        }
+    }
+
+    /// What the renderer will play after `step`, the latest that it has
+    /// reported. It knows of every pattern chosen before that report was read.
+    fn step_after(&self, step: RunStep) -> RunStep {
+        let number = step.number + 1;
+        if number.is_multiple_of(STEPS as u64) && self.chosen != step.pattern {
+            return RunStep {
+                number,
+                pattern: self.chosen,
+                pattern_start: number,
+            };
+        }
+        RunStep { number, ..step }
     }
 
     /// Starts over with another project. All ways to do that come through here.
@@ -514,6 +643,21 @@ impl Controller {
         self.set_project(project);
         self.clear_history();
         self.saved = Some(self.state.project.clone());
+
+        // The beat goes on, but with the new project's first pattern, whichever
+        // one of the old project's was playing.
+        self.project += 1;
+        self.chosen = FIRST_PATTERN;
+        self.show_pattern(FIRST_PATTERN);
+        for started in self.coming_steps.iter_mut().chain(&mut self.heard_step) {
+            started.step.pattern = FIRST_PATTERN;
+        }
+        self.changed_unseen.clear();
+        self.send(Command::StartProject {
+            project: self.project,
+            pattern: FIRST_PATTERN,
+        });
+        self.send_batch();
     }
 
     fn clear_playheads(&mut self) {
@@ -522,14 +666,24 @@ impl Controller {
         self.coming_steps.clear();
     }
 
+    /// Adds a command to those that [`Self::send_batch`] will send.
     fn send(&mut self, command: Command) {
-        self.unsent.push_back(command);
+        self.batch.push(command);
+    }
+
+    /// Sends everything that one action has led to. It reaches the renderer all
+    /// at once, so that nothing is ever played half changed.
+    fn send_batch(&mut self) {
+        if !self.batch.is_empty() {
+            assert!(self.batch.len() <= COMMANDS, "it would never fit");
+            self.unsent.push_back(std::mem::take(&mut self.batch));
+        }
         self.send_waiting();
     }
 
     fn send_waiting(&mut self) {
-        while let Some(&command) = self.unsent.front() {
-            if self.commands.push(command).is_err() {
+        while let Some(batch) = self.unsent.front() {
+            if self.commands.push_entire_slice(batch).is_err() {
                 return;
             }
             self.unsent.pop_front();

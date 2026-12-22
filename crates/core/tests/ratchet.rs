@@ -111,7 +111,7 @@ fn ratchet_stays_between_1_and_4() {
 
 /// The ratchets of the kick track's steps.
 fn ratchets(rig: &Rig) -> [u8; 16] {
-    let track = &rig.controller.state().project.pattern.tracks[KICK];
+    let track = &rig.controller.state().shown_pattern().tracks[KICK];
     track.steps.map(|step| step.ratchet)
 }
 

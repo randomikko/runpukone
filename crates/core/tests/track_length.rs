@@ -62,14 +62,14 @@ fn track_length_stays_between_1_and_16() {
     let mut rig = Rig::with_block(48_000.0, 1000);
     rig.steps(&[0]).act(kick_length(0));
     assert_eq!(
-        rig.controller.state().project.pattern.tracks[KICK].length,
+        rig.controller.state().shown_pattern().tracks[KICK].length,
         1
     );
     rig.act(Play).render(18_000);
     assert_eq!(kicks(&rig), [(0, 0), (6000, 0), (12_000, 0)]);
     rig.act(kick_length(17));
     assert_eq!(
-        rig.controller.state().project.pattern.tracks[KICK].length,
+        rig.controller.state().shown_pattern().tracks[KICK].length,
         16
     );
 }

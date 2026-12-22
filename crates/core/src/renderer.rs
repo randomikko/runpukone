@@ -26,6 +26,7 @@ pub struct Renderer {
     master: Master,
     frame: u64,
     run: u64,
+    project: u64,
     /// When the controller believes that the next step will start.
     reported_next: Option<u64>,
 }
@@ -51,6 +52,7 @@ impl Renderer {
             master: Master::new(sample_rate, &Effects::default()),
             frame: 0,
             run: 0,
+            project: 0,
             reported_next: None,
         }
     }
@@ -99,20 +101,33 @@ impl Renderer {
     fn take_commands(&mut self) {
         while let Ok(command) = self.commands.pop() {
             match command {
-                Command::Play { run } => {
+                Command::Play { run, pattern } => {
                     self.run = run;
-                    self.sequencer.play(self.frame);
+                    self.sequencer.play(pattern, self.frame);
                 }
                 Command::Stop => self.sequencer.stop(),
+                Command::ChoosePattern(pattern) => self.sequencer.choose_pattern(pattern),
+                Command::StartProject { project, pattern } => {
+                    self.project = project;
+                    self.sequencer.go_to_pattern(pattern);
+                }
                 Command::SetTempo(bpm) => {
                     self.sequencer.set_tempo(bpm, self.frame);
                     self.send_effects.set_delay(&self.effects.delay, bpm);
                 }
                 Command::SetSwing(percent) => self.sequencer.set_swing(percent),
-                Command::SetStep { track, step, to } => self.sequencer.set_step(track, step, to),
-                Command::SetTrackLength { track, length } => {
-                    self.sequencer.set_track_length(track, length)
-                }
+                Command::SetStep {
+                    pattern,
+                    track,
+                    step,
+                    to,
+                } => self.sequencer.set_step(pattern, track, step, to),
+                Command::SetPattern { pattern, to } => self.sequencer.set_pattern(pattern, to),
+                Command::SetTrackLength {
+                    pattern,
+                    track,
+                    length,
+                } => self.sequencer.set_track_length(pattern, track, length),
                 Command::SetDrive(drive) => {
                     self.effects.drive = drive;
                     self.master.set(&self.effects);
@@ -122,8 +137,8 @@ impl Renderer {
                     velocity,
                     instead_of,
                 } => {
-                    if let Some(number) = instead_of {
-                        self.sequencer.skip(track, number);
+                    if let Some(step) = instead_of {
+                        self.sequencer.skip(track, step);
                     }
                     self.hit(track, None, velocity);
                 }
@@ -176,13 +191,14 @@ impl Renderer {
     }
 
     fn advance(&mut self) {
-        if let Some((number, playheads)) = self.sequencer.advance() {
+        if let Some((step, playheads)) = self.sequencer.advance() {
             let next_frame = self.sequencer.next_step_frame();
             // A full queue only means that the interface has stopped looking,
             // so reports that don't fit can be dropped.
             let _ = self.reports.push(Report::StepStarted {
                 run: self.run,
-                number,
+                project: self.project,
+                step,
                 frame: self.frame,
                 next_frame,
                 playheads,

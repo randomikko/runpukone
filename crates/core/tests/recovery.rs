@@ -3,7 +3,7 @@
 mod common;
 use common::Rig;
 use runpukone_core::Action::*;
-use runpukone_core::{Action, Autosave, Project};
+use runpukone_core::{Action, Autosave, PATTERNS, Project};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -87,6 +87,12 @@ fn work_is_offered_after_a_crash_and_can_be_restored() {
             step: 4,
             ratchet: 3,
         });
+    for pattern in 1..PATTERNS {
+        app.act(ChoosePattern(pattern)).act(ToggleStep {
+            track: pattern % 8,
+            step: pattern,
+        });
+    }
     let work = app.project().clone();
     app.crash();
 
@@ -144,7 +150,7 @@ fn a_crash_in_the_middle_of_a_take_keeps_what_was_recorded() {
 
     let mut app = App::launch(folder.path());
     app.restore();
-    let step = app.project().pattern.tracks[4].steps[0];
+    let step = app.project().patterns[0].tracks[4].steps[0];
     assert!(step.on && step.velocity == 127);
     assert_eq!(app.project().effects.drive, 40.0);
     let state = app.rig.controller.state();

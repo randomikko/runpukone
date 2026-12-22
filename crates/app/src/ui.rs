@@ -4,21 +4,22 @@ mod effects;
 
 use std::ops::RangeInclusive;
 use std::path::Path;
+use std::time::Duration;
 
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, DragValue, FontId, Id, Key, Rect, Response, RichText,
     Role, Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 use runpukone_core::{
-    Action, Autosave, Controller, DRIVE_RANGE, Knob, PROBABILITY_RANGE, RATCHET_RANGE, STEPS,
-    SWING_RANGE, Step, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+    Action, Autosave, Controller, DRIVE_RANGE, Knob, PATTERNS, PROBABILITY_RANGE, RATCHET_RANGE,
+    STEPS, SWING_RANGE, Step, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
 };
 
 use crate::audio::AudioOutput;
 use crate::files::{Files, Request};
 use crate::quit;
 
-pub const WINDOW_SIZE: Vec2 = vec2(960.0, 726.0);
+pub const WINDOW_SIZE: Vec2 = vec2(960.0, 738.0);
 
 pub const PANEL: Color32 = Color32::from_rgb(0x17, 0x18, 0x1b);
 const STEP_OFF: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x32);
@@ -72,10 +73,19 @@ pub struct App {
     typing: Option<Id>,
     /// Whether an undo step is being made.
     editing: bool,
+    notice: Option<Notice>,
+}
+
+/// Tells about a change that can't be seen on the grid.
+struct Notice {
+    text: String,
+    /// When to stop showing it, in egui's time.
+    until: f64,
 }
 
 /// A step that the mouse button is being held down on.
 struct PressedStep {
+    pattern: usize,
     track: usize,
     step: usize,
     /// As it was before the press.
@@ -113,6 +123,7 @@ impl App {
             drag_sets: StepValue::Velocity,
             typing: None,
             editing: false,
+            notice: None,
         }
     }
 
@@ -284,6 +295,69 @@ impl App {
         );
     }
 
+    /// The 16 patterns: the one that is shown is lit, and the queued one is
+    /// outlined.
+    fn patterns(&mut self, ui: &mut Ui) {
+        const SIZE: Vec2 = vec2(30.0, 28.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            ui.set_min_height(SIZE.y);
+            ui.colored_label(TEXT_DIM, "Pattern");
+            for pattern in 0..PATTERNS {
+                let (rect, response) = ui.allocate_exact_size(SIZE, Sense::click());
+                // Chosen by the press and not the release, because the bar might
+                // end between them.
+                let pressed = ui.input(|input| input.pointer.primary_pressed());
+                if (pressed && response.is_pointer_button_down_on()) || response.clicked() {
+                    self.controller.apply(Action::ChoosePattern(pattern));
+                    self.notice = None;
+                }
+                let state = self.controller.state();
+                let (shown, queued) = (state.pattern == pattern, state.queued == Some(pattern));
+                let label = match queued {
+                    true => format!("Pattern {}, queued", pattern + 1),
+                    false => format!("Pattern {}", pattern + 1),
+                };
+                response
+                    .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, shown, &label));
+                draw_pattern(ui, rect, pattern, shown, queued);
+            }
+            ui.add_space(GAP);
+            self.show_notice(ui);
+        });
+    }
+
+    fn show_notice(&mut self, ui: &mut Ui) {
+        let now = ui.input(|input| input.time);
+        self.notice.take_if(|notice| notice.until <= now);
+        if let Some(notice) = &self.notice {
+            // Cut short if need be. Hovering shows all of it.
+            ui.add(egui::Label::new(RichText::new(&notice.text).color(ACCENT)).truncate());
+            let left = Duration::from_secs_f64(notice.until - now);
+            ui.ctx().request_repaint_after(left);
+        }
+    }
+
+    /// Undoes or redoes, and says so if that changed a pattern that isn't shown.
+    fn undo_or_redo(&mut self, ui: &Ui, action: Action) {
+        const NOTICE_SECONDS: f64 = 5.0;
+        self.controller.apply(action);
+        self.notice = None;
+        let changed = self.controller.take_changed_unseen();
+        if changed.is_empty() {
+            return;
+        }
+        let what = match action {
+            Action::Redo => "Redo",
+            _ => "Undo",
+        };
+        let numbers: Vec<_> = changed.iter().map(|i| (i + 1).to_string()).collect();
+        self.notice = Some(Notice {
+            text: format!("{what} changed pattern {}", numbers.join(", ")),
+            until: ui.input(|input| input.time) + NOTICE_SECONDS,
+        });
+    }
+
     fn track(&mut self, ui: &mut Ui, track: usize) {
         const KEY_WIDTH: f32 = 16.0;
         const NAME_WIDTH: f32 = 86.0;
@@ -331,7 +405,7 @@ impl App {
                     ui.allocate_exact_size(vec2(width, STEP_HEIGHT), Sense::click_and_drag());
                 self.edit_step(ui, &response, track, step);
                 let state = self.controller.state();
-                let settings = state.project.pattern.tracks[track].steps[step];
+                let settings = state.shown_pattern().tracks[track].steps[step];
                 let on = settings.on;
                 let dragged = self
                     .pressed
@@ -344,7 +418,7 @@ impl App {
                 let look = StepLook {
                     step: settings,
                     alternate: step / 4 % 2 == 1,
-                    active: step < state.project.pattern.tracks[track].length,
+                    active: step < state.shown_pattern().tracks[track].length,
                     playing: state.playheads.is_some_and(|at| at[track] == step),
                     shown: dragged.then_some(self.drag_sets),
                 };
@@ -353,10 +427,14 @@ impl App {
                     response.on_hover_cursor(CursorIcon::ResizeVertical);
                 }
             }
-            let mut length = self.controller.state().project.pattern.tracks[track].length;
+            let mut length = self.controller.state().shown_pattern().tracks[track].length;
             let value = DragValue::new(&mut length).range(1..=STEPS).speed(0.1);
+            // Its own id in each pattern, so that a drag or a number being typed
+            // ends if the pattern changes in the middle of it.
+            let length_field = |ui: &mut Ui| ui.add_sized([LENGTH_WIDTH, 24.0], value);
             let response = ui
-                .add_sized([LENGTH_WIDTH, 24.0], value)
+                .push_id(self.controller.state().pattern, length_field)
+                .inner
                 .on_hover_text(format!("{name} track length"));
             if response.changed() {
                 self.controller
@@ -448,11 +526,12 @@ impl App {
             && let Some(pointer) = pointer
         {
             self.selected = track;
-            let before = self.controller.state().project.pattern.tracks[track].steps[step];
+            let before = self.controller.state().shown_pattern().tracks[track].steps[step];
             if !before.on {
                 self.controller.apply(Action::ToggleStep { track, step });
             }
             self.pressed = Some(PressedStep {
+                pattern: self.controller.state().pattern,
                 track,
                 step,
                 before,
@@ -472,6 +551,11 @@ impl App {
         if (press.track, press.step) != (track, step) {
             return;
         }
+        if press.pattern != self.controller.state().pattern {
+            // The grid has gone over to another pattern under the pointer.
+            press.dragged = false;
+            press.over = true;
+        }
         if press.over {
             if !down {
                 self.pressed = None;
@@ -484,7 +568,7 @@ impl App {
                 let (min, max) = what.range();
                 let value = f32::from(what.of(&press.before)) + up / what.travel();
                 let value = value.round().clamp(min.into(), max.into()) as u8;
-                let now = self.controller.state().project.pattern.tracks[track].steps[step];
+                let now = self.controller.state().shown_pattern().tracks[track].steps[step];
                 if value != what.of(&now) {
                     self.controller.apply(what.set(track, step, value));
                 }
@@ -534,6 +618,7 @@ impl eframe::App for App {
                 self.transport(ui);
                 ui.add_space(8.0);
                 ui.spacing_mut().item_spacing.y = 8.0;
+                self.patterns(ui);
                 ui.horizontal(|ui| {
                     self.step_values(ui);
                     let right = egui::Layout::right_to_left(Align::Center);
@@ -561,7 +646,7 @@ impl eframe::App for App {
             ui.ctx().request_repaint();
         }
         for action in undo_keys {
-            self.controller.apply(action);
+            self.undo_or_redo(ui, action);
         }
         if let Some(request) = request {
             self.files
@@ -703,6 +788,29 @@ fn draw_step(ui: &Ui, rect: Rect, look: &StepLook) {
     }
 }
 
+fn draw_pattern(ui: &Ui, rect: Rect, pattern: usize, shown: bool, queued: bool) {
+    const CORNERS: f32 = 4.0;
+    let (fill, text) = match (shown, queued) {
+        (true, _) => (ACCENT, PANEL),
+        (false, true) => (STEP_OFF, ACCENT),
+        (false, false) => (STEP_OFF, TEXT),
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, CORNERS, fill);
+    if queued {
+        let stroke = egui::Stroke::new(2.0, ACCENT);
+        painter.rect_stroke(rect, CORNERS, stroke, egui::StrokeKind::Inside);
+    }
+    let font = FontId::proportional(13.0);
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        pattern + 1,
+        font,
+        text,
+    );
+}
+
 fn draw_name(ui: &Ui, rect: Rect, name: &str, selected: bool, audible: bool) {
     if selected {
         ui.painter().rect_filled(rect, 4.0, STEP_OFF_ALTERNATE);
@@ -737,7 +845,7 @@ fn draw_switch(ui: &Ui, rect: Rect, letter: &str, on: bool) {
     );
 }
 
-const KNOB_SIZE: Vec2 = vec2(92.0, 100.0);
+const KNOB_SIZE: Vec2 = vec2(92.0, 88.0);
 
 /// What a knob shows and how far it turns.
 struct Dial<'a> {

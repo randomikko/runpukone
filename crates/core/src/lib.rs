@@ -42,6 +42,7 @@ pub use renderer::Renderer;
 
 pub const STEPS: usize = 16;
 pub const TRACKS: usize = 8;
+pub const PATTERNS: usize = 16;
 pub(crate) const CLOSED_HAT: usize = 3;
 pub(crate) const OPEN_HAT: usize = 4;
 pub const TEMPO_RANGE: std::ops::RangeInclusive<f64> = 40.0..=240.0;
@@ -68,7 +69,7 @@ pub fn new_core(sample_rate: f64) -> (Controller, Renderer) {
 /// Like [`new_core`], but the seed decides which steps with a probability play,
 /// so that the same actions always give the same audio.
 pub fn new_core_with_seed(sample_rate: f64, seed: u64) -> (Controller, Renderer) {
-    let (command_tx, command_rx) = rtrb::RingBuffer::new(1024);
+    let (command_tx, command_rx) = rtrb::RingBuffer::new(messages::COMMANDS);
     let (report_tx, report_rx) = rtrb::RingBuffer::new(4096);
     (
         Controller::new(command_tx, report_rx),

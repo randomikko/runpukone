@@ -20,7 +20,8 @@ use crate::mixer::Silencing;
 use crate::pattern::Pattern;
 use crate::project::Project;
 use crate::{
-    PROBABILITY_RANGE, RATCHET_RANGE, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+    PATTERNS, PROBABILITY_RANGE, RATCHET_RANGE, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS,
+    VELOCITY_RANGE,
 };
 
 const VERSION: u64 = 1;
@@ -35,7 +36,8 @@ struct File {
     silencing: Silencing,
     #[serde(default)]
     effects: Effects,
-    patterns: [Pattern; 1],
+    /// Files saved before there were 16 patterns hold fewer. The rest are empty.
+    patterns: Vec<Pattern>,
 }
 
 #[derive(Deserialize)]
@@ -91,7 +93,7 @@ impl Project {
             }),
             silencing: self.silencing,
             effects: self.effects,
-            patterns: [self.pattern],
+            patterns: self.patterns.to_vec(),
         };
         serde_json::to_vec_pretty(&file).expect("a project is always valid JSON")
     }
@@ -110,6 +112,7 @@ impl Project {
         let file: File = serde_json::from_slice(json)?;
         check("tempo", file.tempo, TEMPO_RANGE)?;
         check("swing", file.swing, SWING_RANGE)?;
+        check("number of patterns", file.patterns.len(), 1..=PATTERNS)?;
         for track in file.patterns.iter().flat_map(|pattern| &pattern.tracks) {
             check("track length", track.length, 1..=STEPS)?;
             for step in &track.steps {
@@ -145,11 +148,12 @@ impl Project {
                 kit.set(track, knob, value);
             }
         }
-        let [pattern] = file.patterns;
+        let mut patterns = [Pattern::EMPTY; PATTERNS];
+        patterns[..file.patterns.len()].copy_from_slice(&file.patterns);
         Ok(Self {
             tempo: file.tempo,
             swing: file.swing,
-            pattern,
+            patterns,
             kit,
             silencing: file.silencing,
             effects: file.effects,

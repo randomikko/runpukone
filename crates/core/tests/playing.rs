@@ -38,7 +38,7 @@ fn a_voice_played_during_playback_joins_the_pattern_without_disturbing_it() {
         [(0, KICK), (6000, KICK), (7000, COWBELL), (12_000, KICK)]
     );
     // Playing along is not programming: the steps stay as they were.
-    let cowbell = rig.controller.state().project.pattern.tracks[COWBELL];
+    let cowbell = rig.controller.state().shown_pattern().tracks[COWBELL];
     assert!(cowbell.steps.iter().all(|step| !step.on));
 }
 

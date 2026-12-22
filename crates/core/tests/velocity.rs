@@ -59,7 +59,7 @@ fn velocity_stays_between_1_and_127() {
         .render(12_000);
     let velocities: Vec<_> = rig.hits.iter().map(|h| h.velocity).collect();
     assert_eq!(velocities, [1, 127]);
-    let steps = rig.controller.state().project.pattern.tracks[KICK].steps;
+    let steps = rig.controller.state().shown_pattern().tracks[KICK].steps;
     assert_eq!((steps[0].velocity, steps[1].velocity), (1, 127));
 }
 

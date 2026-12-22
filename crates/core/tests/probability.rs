@@ -151,7 +151,7 @@ fn a_new_probability_waits_for_the_next_time_the_step_comes_up() {
 fn probability_is_100_until_it_is_set_and_never_above() {
     let mut rig = Rig::new(48_000.0);
     let of_step = |rig: &Rig, step: usize| {
-        let track = &rig.controller.state().project.pattern.tracks[KICK];
+        let track = &rig.controller.state().shown_pattern().tracks[KICK];
         track.steps[step].probability
     };
     assert_eq!(of_step(&rig, 0), 100);
