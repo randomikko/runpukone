@@ -42,3 +42,5 @@ To check by hand, with `cargo run --release`:
 - Save with Cmd+S, change something, and open the file again with Cmd+O. The dialogs should slide down from the window, and the beat should keep playing meanwhile.
 - Quit with Cmd+Q, and with Quit in the Dock while the window is hidden or minimized, after changing something. The app should come forward and ask.
 - The demo beat sounds good.
+
+The user has tried saving in the real window and says that it works. Opening hasn't been reported on yet.
