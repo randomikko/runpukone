@@ -42,6 +42,10 @@ _Avoid_: Recording (for the result)
 The sound settings of all 8 voices. A project has exactly one, shared by all its patterns.
 _Avoid_: Preset, sound bank
 
+**Send**:
+How much of a track also goes to the reverb or the delay, which all tracks share. Each track has one for each, and they are effects settings, not part of the kit.
+_Avoid_: Wet, mix
+
 **Project**:
 The saved whole: 16 patterns, one kit, the effects settings, the tempo and the swing.
 _Avoid_: Song, session
