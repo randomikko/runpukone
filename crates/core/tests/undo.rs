@@ -21,6 +21,16 @@ fn edits() -> Vec<Action> {
             step: 0,
             velocity: 30,
         },
+        SetProbability {
+            track: KICK,
+            step: 0,
+            probability: 0,
+        },
+        SetRatchet {
+            track: KICK,
+            step: 0,
+            ratchet: 3,
+        },
         SetTrackLength {
             track: KICK,
             length: 3,

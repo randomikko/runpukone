@@ -13,7 +13,8 @@ use crate::pattern::Step;
 use crate::project::Project;
 use crate::project_file::OpenError;
 use crate::{
-    ACCENT_VELOCITY, DEFAULT_VELOCITY, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+    ACCENT_VELOCITY, DEFAULT_VELOCITY, PROBABILITY_RANGE, RATCHET_RANGE, STEPS, SWING_RANGE,
+    TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
 };
 
 /// Everything a person can do to the drum machine.
@@ -35,6 +36,21 @@ pub enum Action {
         track: usize,
         step: usize,
         velocity: u8,
+    },
+    /// How often the step plays when it comes up, in percent, kept within
+    /// [`PROBABILITY_RANGE`]. That is decided once each time, for all hits of a
+    /// ratchet.
+    SetProbability {
+        track: usize,
+        step: usize,
+        probability: u8,
+    },
+    /// How many hits the step holds, kept within [`RATCHET_RANGE`]. If the step
+    /// is just being played, it goes on as it started.
+    SetRatchet {
+        track: usize,
+        step: usize,
+        ratchet: u8,
     },
     /// Kept from 1 to [`STEPS`]. Steps beyond it are kept but don't play.
     SetTrackLength {
@@ -194,6 +210,23 @@ impl Controller {
             } => {
                 let velocity = velocity.clamp(*VELOCITY_RANGE.start(), *VELOCITY_RANGE.end());
                 self.edit_step(track, step, |step| step.velocity = velocity);
+            }
+            Action::SetProbability {
+                track,
+                step,
+                probability,
+            } => {
+                let (min, max) = PROBABILITY_RANGE.into_inner();
+                let probability = probability.clamp(min, max);
+                self.edit_step(track, step, |step| step.probability = probability);
+            }
+            Action::SetRatchet {
+                track,
+                step,
+                ratchet,
+            } => {
+                let ratchet = ratchet.clamp(*RATCHET_RANGE.start(), *RATCHET_RANGE.end());
+                self.edit_step(track, step, |step| step.ratchet = ratchet);
             }
             Action::SetTrackLength { track, length } => {
                 let length = length.clamp(1, STEPS);

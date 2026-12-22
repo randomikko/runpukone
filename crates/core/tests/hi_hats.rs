@@ -52,3 +52,42 @@ fn an_open_hi_hat_rings_freely_after_a_closed_one() {
         .render(9600);
     assert!(peak(&rig.left[7200..9600]) > 0.02);
 }
+
+/// The hits of a beat with both hi-hats on step 1, each with its ratchet.
+fn both_on_step_1(closed: u8, open: u8) -> Rig {
+    let mut rig = Rig::with_block(48_000.0, 500);
+    for (track, ratchet) in [(CLOSED_HAT, closed), (OPEN_HAT, open)] {
+        rig.track_steps(track, &[0]).act(SetRatchet {
+            track,
+            step: 0,
+            ratchet,
+        });
+    }
+    rig
+}
+
+fn hits(rig: &Rig) -> Vec<(u64, usize)> {
+    rig.hits.iter().map(|h| (h.frame, h.track)).collect()
+}
+
+#[test]
+fn a_closed_hi_hat_silences_every_hit_of_an_open_one_on_the_same_step() {
+    let mut rig = both_on_step_1(1, 4);
+    rig.act(Play).render(6000);
+    assert_eq!(hits(&rig), [(0, CLOSED_HAT)]);
+    let mut rig = both_on_step_1(2, 3);
+    rig.act(Play).render(6000);
+    assert_eq!(hits(&rig), [(0, CLOSED_HAT), (3000, CLOSED_HAT)]);
+}
+
+#[test]
+fn only_one_hi_hat_sounds_at_a_time_when_the_closed_one_is_muted_during_a_ratchet() {
+    let mut rig = both_on_step_1(4, 4);
+    rig.act(Play).render(1000);
+    rig.act(ToggleMute { track: CLOSED_HAT }).render(3000);
+    rig.act(ToggleMute { track: CLOSED_HAT }).render(2000);
+    let open: Vec<_> = rig.hits.iter().filter(|h| h.track == OPEN_HAT).collect();
+    // While the closed one is muted, the open one takes over.
+    let open: Vec<_> = open.iter().map(|h| h.frame).collect();
+    assert_eq!(open, [1500, 3000]);
+}

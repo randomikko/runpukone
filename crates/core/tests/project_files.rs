@@ -35,6 +35,18 @@ fn change_everything(rig: &mut Rig) {
                 step,
                 velocity,
             });
+            let probability = (99 - 6 * step - track) as u8;
+            rig.act(SetProbability {
+                track,
+                step,
+                probability,
+            });
+            let ratchet = (1 + (step + track) % 4) as u8;
+            rig.act(SetRatchet {
+                track,
+                step,
+                ratchet,
+            });
         }
         for (i, &knob) in Knob::of(track).iter().enumerate() {
             // Thirds have no exact decimal form.
@@ -123,6 +135,10 @@ fn a_file_with_a_value_out_of_range_is_refused() {
         ("/patterns/0/tracks/3/steps/5/velocity", json!(0)),
         ("/patterns/0/tracks/3/steps/5/velocity", json!(128)),
         ("/patterns/0/tracks/3/steps/5/velocity", json!(1000)),
+        ("/patterns/0/tracks/3/steps/5/probability", json!(101)),
+        ("/patterns/0/tracks/3/steps/5/probability", json!(-1)),
+        ("/patterns/0/tracks/3/steps/5/ratchet", json!(0)),
+        ("/patterns/0/tracks/3/steps/5/ratchet", json!(5)),
     ] {
         let good = altered(|_| {});
         assert!(
@@ -134,6 +150,25 @@ fn a_file_with_a_value_out_of_range_is_refused() {
         let message = refused(&altered(|json| *json.pointer_mut(place).unwrap() = value));
         assert!(message.contains("damaged"), "{place}: {message}");
     }
+}
+
+#[test]
+fn a_file_from_before_steps_had_a_probability_and_a_ratchet_plays_as_it_did() {
+    let (_folder, path) = new_file();
+    let old = altered(|json| {
+        for track in json["patterns"][0]["tracks"].as_array_mut().unwrap() {
+            for step in track["steps"].as_array_mut().unwrap() {
+                let step = step.as_object_mut().unwrap();
+                step.remove("probability").unwrap();
+                step.remove("ratchet").unwrap();
+            }
+        }
+    });
+    fs::write(&path, old).unwrap();
+    let mut rig = Rig::new(48_000.0);
+    rig.controller.open(&path).unwrap();
+    let project = &rig.controller.state().project;
+    assert_eq!(*project, runpukone_core::Project::default());
 }
 
 #[test]
@@ -253,6 +288,16 @@ fn changes_are_unsaved_until_they_are_saved_or_taken_back() {
             track: 1,
             step: 3,
             velocity: 9,
+        },
+        SetProbability {
+            track: 1,
+            step: 3,
+            probability: 9,
+        },
+        SetRatchet {
+            track: 1,
+            step: 3,
+            ratchet: 2,
         },
         SetTrackLength {
             track: 1,

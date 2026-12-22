@@ -8,9 +8,34 @@ use crate::{DEFAULT_VELOCITY, STEPS, TRACKS};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step {
     pub on: bool,
-    /// From 1 to 127. Kept while the step is off, for when it is turned on
-    /// again.
+    /// From 1 to 127. This and the rest are kept while the step is off, for
+    /// when it is turned on again.
     pub velocity: u8,
+    /// How often the step plays when it comes up, from 0 to 100 percent.
+    #[serde(default = "always")]
+    pub probability: u8,
+    /// How many hits the step holds, from 1 to 4, evenly spaced.
+    #[serde(default = "one_hit")]
+    pub ratchet: u8,
+}
+
+impl Step {
+    const NEW: Self = Self {
+        on: false,
+        velocity: DEFAULT_VELOCITY,
+        probability: 100,
+        ratchet: 1,
+    };
+}
+
+/// For files saved before steps had a probability.
+fn always() -> u8 {
+    Step::NEW.probability
+}
+
+/// For files saved before steps had a ratchet.
+fn one_hit() -> u8 {
+    Step::NEW.ratchet
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,10 +54,7 @@ pub struct Pattern {
 impl Pattern {
     pub(crate) const EMPTY: Self = Self {
         tracks: [Track {
-            steps: [Step {
-                on: false,
-                velocity: DEFAULT_VELOCITY,
-            }; STEPS],
+            steps: [Step::NEW; STEPS],
             length: STEPS,
         }; TRACKS],
     };

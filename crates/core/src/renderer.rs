@@ -5,10 +5,9 @@ use crate::kit::Kit;
 use crate::master::Master;
 use crate::messages::{Command, Hit, Report};
 use crate::mixer::{Mixer, Silencing};
-use crate::pattern::Step;
 use crate::sequencer::Sequencer;
 use crate::voices::Voices;
-use crate::{CLOSED_HAT, OPEN_HAT};
+use crate::{CLOSED_HAT, OPEN_HAT, TRACKS};
 
 /// The audio callback's half of the core. Nothing here may allocate, lock or
 /// touch files.
@@ -32,6 +31,7 @@ pub struct Renderer {
 impl Renderer {
     pub(crate) fn new(
         sample_rate: f64,
+        seed: u64,
         commands: Consumer<Command>,
         reports: Producer<Report>,
     ) -> Self {
@@ -39,7 +39,7 @@ impl Renderer {
             sample_rate,
             commands,
             reports,
-            sequencer: Sequencer::new(sample_rate),
+            sequencer: Sequencer::new(sample_rate, seed),
             kit: Kit::default(),
             silencing: Silencing::default(),
             effects: Effects::default(),
@@ -71,8 +71,8 @@ impl Renderer {
         self.take_commands();
         self.report_next_step();
         for (left, right) in left.iter_mut().zip(right) {
-            while self.sequencer.is_playing() && self.sequencer.next_step_frame() <= self.frame {
-                self.start_step();
+            while self.sequencer.is_playing() && self.sequencer.next_tick_frame() <= self.frame {
+                self.advance();
             }
             let tracks = self.mixer.next_frame(self.voices.next_samples());
             let mix = [0, 1].map(|side| tracks.iter().map(|track| track[side]).sum());
@@ -144,26 +144,29 @@ impl Renderer {
         });
     }
 
-    fn start_step(&mut self) {
-        let number = self.sequencer.next_step();
-        let playheads = self.sequencer.advance();
-        let next_frame = self.sequencer.next_step_frame();
-        // A full queue only means that the interface has stopped looking, so
-        // reports that don't fit can be dropped.
-        let _ = self.reports.push(Report::StepStarted {
-            run: self.run,
-            number,
-            frame: self.frame,
-            next_frame,
-            playheads,
-        });
-        self.reported_next = Some(next_frame);
-        let hat_is_closed = self.sequencer.step(CLOSED_HAT, playheads[CLOSED_HAT]).on
-            && self.silencing.is_audible(CLOSED_HAT);
-        for (track, step) in playheads.into_iter().enumerate() {
-            let Step { on, velocity } = self.sequencer.step(track, step);
+    fn advance(&mut self) {
+        if let Some((number, playheads)) = self.sequencer.advance() {
+            let next_frame = self.sequencer.next_step_frame();
+            // A full queue only means that the interface has stopped looking,
+            // so reports that don't fit can be dropped.
+            let _ = self.reports.push(Report::StepStarted {
+                run: self.run,
+                number,
+                frame: self.frame,
+                next_frame,
+                playheads,
+            });
+            self.reported_next = Some(next_frame);
+        }
+        // Asked again for every hit of a ratchet, so that the two never sound
+        // together, whatever is changed or muted in the middle of one.
+        let hat_is_closed =
+            self.sequencer.is_sounding(CLOSED_HAT) && self.silencing.is_audible(CLOSED_HAT);
+        for track in 0..TRACKS {
             let replaced = track == OPEN_HAT && hat_is_closed;
-            if on && !replaced && !self.sequencer.is_skipped(track, number) {
+            if let Some((step, velocity)) = self.sequencer.hit(track)
+                && !replaced
+            {
                 self.hit(track, Some(step), velocity);
             }
         }

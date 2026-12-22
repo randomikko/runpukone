@@ -76,7 +76,17 @@ fn work_is_offered_after_a_crash_and_can_be_restored() {
     assert!(app.autosave.leftover().is_none());
     app.act(SetTempo(133.7))
         .act(ToggleStep { track: 1, step: 2 })
-        .act(ToggleMute { track: 3 });
+        .act(ToggleMute { track: 3 })
+        .act(SetProbability {
+            track: 3,
+            step: 4,
+            probability: 55,
+        })
+        .act(SetRatchet {
+            track: 3,
+            step: 4,
+            ratchet: 3,
+        });
     let work = app.project().clone();
     app.crash();
 

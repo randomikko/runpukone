@@ -1,7 +1,7 @@
 //! Drives the core the way the app does: actions in, audio and reports out.
 #![allow(dead_code)]
 
-use runpukone_core::{Action, Controller, Hit, Renderer, new_core};
+use runpukone_core::{Action, Controller, Hit, Renderer, new_core_with_seed};
 
 // Tracks, in the order given in the spec.
 pub const KICK: usize = 0;
@@ -30,7 +30,12 @@ impl Rig {
     }
 
     pub fn with_block(sample_rate: f64, block: usize) -> Self {
-        let (controller, renderer) = new_core(sample_rate);
+        Self::with_seed(sample_rate, block, 1)
+    }
+
+    /// The seed decides which steps with a probability play.
+    pub fn with_seed(sample_rate: f64, block: usize, seed: u64) -> Self {
+        let (controller, renderer) = new_core_with_seed(sample_rate, seed);
         Self {
             controller,
             renderer,

@@ -18,6 +18,7 @@ mod mixer;
 mod pattern;
 mod project;
 mod project_file;
+mod random;
 mod recovery;
 mod renderer;
 mod sequencer;
@@ -51,13 +52,23 @@ pub const VELOCITY_RANGE: std::ops::RangeInclusive<u8> = 1..=127;
 pub const DEFAULT_VELOCITY: u8 = 100;
 /// The velocity of an accent played by hand.
 pub const ACCENT_VELOCITY: u8 = 127;
+/// How often a step can play when it comes up, in percent.
+pub const PROBABILITY_RANGE: std::ops::RangeInclusive<u8> = 0..=100;
+/// How many hits a step can hold.
+pub const RATCHET_RANGE: std::ops::RangeInclusive<u8> = 1..=4;
 
 /// Creates both halves of a core that renders at `sample_rate`.
 pub fn new_core(sample_rate: f64) -> (Controller, Renderer) {
+    new_core_with_seed(sample_rate, random::new_seed())
+}
+
+/// Like [`new_core`], but the seed decides which steps with a probability play,
+/// so that the same actions always give the same audio.
+pub fn new_core_with_seed(sample_rate: f64, seed: u64) -> (Controller, Renderer) {
     let (command_tx, command_rx) = rtrb::RingBuffer::new(1024);
     let (report_tx, report_rx) = rtrb::RingBuffer::new(4096);
     (
         Controller::new(command_tx, report_rx),
-        Renderer::new(sample_rate, command_rx, report_tx),
+        Renderer::new(sample_rate, seed, command_rx, report_tx),
     )
 }
