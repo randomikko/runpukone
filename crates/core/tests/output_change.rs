@@ -16,16 +16,18 @@ fn the_beat_carries_on_in_tempo_from_the_middle_of_a_step() {
 }
 
 #[test]
-fn a_kick_sounds_the_same_as_if_the_core_had_started_at_the_new_rate() {
-    let mut moved = Rig::new(48_000.0);
-    moved.steps(&[0]).render(1000);
-    moved.renderer.set_sample_rate(44_100.0);
-    moved.act(Play).render(20_000);
+fn every_voice_sounds_the_same_as_if_the_core_had_started_at_the_new_rate() {
+    for track in 0..8 {
+        let mut moved = Rig::new(48_000.0);
+        moved.track_steps(track, &[0]).render(1000);
+        moved.renderer.set_sample_rate(44_100.0);
+        moved.act(Play).render(20_000);
 
-    let mut native = Rig::new(44_100.0);
-    native.steps(&[0]).act(Play).render(20_000);
+        let mut native = Rig::new(44_100.0);
+        native.track_steps(track, &[0]).act(Play).render(20_000);
 
-    assert!(moved.left[1000..] == native.left[..]);
+        assert!(moved.left[1000..] == native.left[..], "track {track}");
+    }
 }
 
 #[test]

@@ -3,6 +3,16 @@
 
 use runpukone_core::{Action, Controller, Hit, Renderer, new_core};
 
+// Tracks, in the order given in the spec.
+pub const KICK: usize = 0;
+pub const SNARE: usize = 1;
+pub const CLAP: usize = 2;
+pub const CLOSED_HAT: usize = 3;
+pub const OPEN_HAT: usize = 4;
+pub const TOM: usize = 5;
+pub const RIMSHOT: usize = 6;
+pub const COWBELL: usize = 7;
+
 pub struct Rig {
     pub controller: Controller,
     pub renderer: Renderer,
@@ -34,9 +44,22 @@ impl Rig {
         self
     }
 
+    /// Toggles steps on the kick track.
     pub fn steps(&mut self, steps: &[usize]) -> &mut Self {
+        self.track_steps(KICK, steps)
+    }
+
+    pub fn track_steps(&mut self, track: usize, steps: &[usize]) -> &mut Self {
         for &step in steps {
-            self.act(Action::ToggleStep { track: 0, step });
+            self.act(Action::ToggleStep { track, step });
+        }
+        self
+    }
+
+    /// Turns on every step of every track.
+    pub fn all_steps(&mut self) -> &mut Self {
+        for track in 0..8 {
+            self.track_steps(track, &(0..16).collect::<Vec<_>>());
         }
         self
     }

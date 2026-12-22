@@ -17,6 +17,10 @@ pub enum Action {
         track: usize,
         step: usize,
     },
+    /// Plays a track's voice right away, whether or not the pattern is playing.
+    PlayVoice {
+        track: usize,
+    },
 }
 
 /// What the interface draws.
@@ -88,6 +92,10 @@ impl Controller {
                 let on = !self.state.steps[track][step];
                 self.state.steps[track][step] = on;
                 self.send(Command::SetStep { track, step, on });
+            }
+            Action::PlayVoice { track } => {
+                assert!(track < TRACKS, "no track {track}");
+                self.send(Command::PlayVoice { track });
             }
         }
     }

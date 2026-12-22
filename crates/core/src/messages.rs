@@ -12,6 +12,9 @@ pub(crate) enum Command {
         step: usize,
         on: bool,
     },
+    PlayVoice {
+        track: usize,
+    },
 }
 
 /// What the renderer tells the controller.
@@ -27,5 +30,6 @@ pub struct Hit {
     /// Sample position, counted from the first frame ever rendered.
     pub frame: u64,
     pub track: usize,
-    pub step: usize,
+    /// The step that held the hit, or `None` if the voice was played by hand.
+    pub step: Option<usize>,
 }

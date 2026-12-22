@@ -5,17 +5,19 @@
 //! audio callback and produces sound.
 
 mod controller;
-mod kick;
 mod messages;
 mod renderer;
 mod sequencer;
+mod voices;
 
 pub use controller::{Action, Controller, State};
 pub use messages::Hit;
 pub use renderer::Renderer;
 
 pub const STEPS: usize = 16;
-pub const TRACKS: usize = 1;
+pub const TRACKS: usize = 8;
+pub(crate) const CLOSED_HAT: usize = 3;
+pub(crate) const OPEN_HAT: usize = 4;
 pub const TEMPO_RANGE: std::ops::RangeInclusive<f64> = 40.0..=240.0;
 pub const DEFAULT_TEMPO: f64 = 120.0;
 

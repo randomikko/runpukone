@@ -30,14 +30,15 @@ static ALLOCATOR: Counting = Counting;
 fn rendering_neither_allocates_nor_frees_memory() {
     let mut rig = Rig::new(48_000.0);
     let (mut left, mut right) = (vec![0.0; 512], vec![0.0; 512]);
-    rig.steps(&(0..16).collect::<Vec<_>>()).act(Play);
+    rig.all_steps().act(Play);
     let mut count = 0;
     for i in 0..2000 {
         // Reports are left unread, so this covers a full queue as well.
         rig.act(SetTempo(40.0 + (i % 200) as f64)).act(ToggleStep {
-            track: 0,
+            track: i % 8,
             step: i % 16,
         });
+        rig.act(PlayVoice { track: i % 8 });
         let before = COUNT.get();
         rig.renderer.render(&mut left, &mut right);
         count += COUNT.get() - before;

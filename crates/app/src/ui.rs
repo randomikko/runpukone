@@ -1,11 +1,11 @@
 //! Draws the core's state and turns clicks and keys into actions.
 
 use eframe::egui::{self, Color32, Key, Rect, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
-use runpukone_core::{Action, Controller, STEPS, TEMPO_RANGE};
+use runpukone_core::{Action, Controller, STEPS, TEMPO_RANGE, TRACKS};
 
 use crate::audio::AudioOutput;
 
-pub const WINDOW_SIZE: Vec2 = vec2(960.0, 220.0);
+pub const WINDOW_SIZE: Vec2 = vec2(960.0, 476.0);
 
 const PANEL: Color32 = Color32::from_rgb(0x17, 0x18, 0x1b);
 const STEP_OFF: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x32);
@@ -13,7 +13,20 @@ const STEP_OFF: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x32);
 const STEP_OFF_ALTERNATE: Color32 = Color32::from_rgb(0x38, 0x3b, 0x41);
 const PLAYHEAD: Color32 = Color32::from_rgb(0xf2, 0xf0, 0xea);
 const TEXT: Color32 = Color32::from_rgb(0xc9, 0xc8, 0xc3);
+const TEXT_DIM: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x88);
 const ACCENT: Color32 = Color32::from_rgb(0xff, 0x6a, 0x2b);
+
+/// Each track's name and the key that plays its voice.
+const VOICES: [(&str, Key); TRACKS] = [
+    ("Kick", Key::A),
+    ("Snare", Key::S),
+    ("Clap", Key::D),
+    ("Closed hat", Key::F),
+    ("Open hat", Key::G),
+    ("Tom", Key::H),
+    ("Rimshot", Key::J),
+    ("Cowbell", Key::K),
+];
 
 pub struct App {
     controller: Controller,
@@ -78,13 +91,23 @@ impl App {
         });
     }
 
-    fn track(&mut self, ui: &mut Ui, track: usize, name: &str) {
-        const NAME_WIDTH: f32 = 64.0;
+    fn track(&mut self, ui: &mut Ui, track: usize) {
+        const KEY_WIDTH: f32 = 16.0;
+        const NAME_WIDTH: f32 = 76.0;
         const GAP: f32 = 6.0;
-        const STEP_HEIGHT: f32 = 64.0;
+        const STEP_HEIGHT: f32 = 40.0;
+        let (name, key) = VOICES[track];
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            ui.add_sized([NAME_WIDTH, STEP_HEIGHT], egui::Label::new(name));
+            let left = egui::Layout::left_to_right(egui::Align::Center);
+            ui.allocate_ui_with_layout(vec2(KEY_WIDTH, STEP_HEIGHT), left, |ui| {
+                ui.set_min_width(KEY_WIDTH);
+                ui.colored_label(TEXT_DIM, key.name());
+            });
+            ui.allocate_ui_with_layout(vec2(NAME_WIDTH, STEP_HEIGHT), left, |ui| {
+                ui.set_min_width(NAME_WIDTH);
+                ui.label(name);
+            });
             let width = (ui.available_width() - GAP * (STEPS - 1) as f32) / STEPS as f32;
             for step in 0..STEPS {
                 let (rect, response) =
@@ -116,12 +139,18 @@ impl eframe::App for App {
         if space_pressed(ui) {
             self.toggle_play();
         }
+        for track in voices_pressed(ui) {
+            self.controller.apply(Action::PlayVoice { track });
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(PANEL).inner_margin(20.0))
             .show(ui, |ui| {
                 self.transport(ui);
                 ui.add_space(20.0);
-                self.track(ui, 0, "Kick");
+                ui.spacing_mut().item_spacing.y = 8.0;
+                for track in 0..TRACKS {
+                    self.track(ui, track);
+                }
             });
         if self.controller.state().playing {
             ui.ctx().request_repaint();
@@ -161,5 +190,25 @@ fn space_pressed(ui: &Ui) -> bool {
             _ => true,
         });
         fresh
+    })
+}
+
+/// The tracks whose voice keys have just gone down. Holding a key counts once,
+/// and shortcuts such as Cmd+S don't play anything.
+fn voices_pressed(ui: &Ui) -> Vec<usize> {
+    ui.input(|input| {
+        let pressed = input.events.iter().filter_map(|event| match event {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } if !(modifiers.command || modifiers.ctrl || modifiers.alt) => Some(*key),
+            _ => None,
+        });
+        pressed
+            .filter_map(|key| VOICES.iter().position(|(_, voice_key)| *voice_key == key))
+            .collect()
     })
 }

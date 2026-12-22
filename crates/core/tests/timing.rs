@@ -1,5 +1,5 @@
 mod common;
-use common::Rig;
+use common::*;
 use runpukone_core::Action::*;
 
 #[test]
@@ -8,6 +8,42 @@ fn hits_start_on_the_exact_sample_at_120_bpm() {
     let mut rig = Rig::new(48_000.0);
     rig.steps(&[0, 4, 15]).act(Play).render(96_001);
     assert_eq!(rig.hit_frames(), [0, 24_000, 90_000, 96_000]);
+}
+
+#[test]
+fn every_track_plays_its_own_steps_on_the_exact_sample() {
+    let mut rig = Rig::new(48_000.0);
+    for (track, steps) in [
+        (KICK, [0, 8]),
+        (SNARE, [4, 12]),
+        (CLAP, [4, 13]),
+        (CLOSED_HAT, [0, 2]),
+        (OPEN_HAT, [6, 14]),
+        (TOM, [9, 10]),
+        (RIMSHOT, [3, 11]),
+        (COWBELL, [0, 15]),
+    ] {
+        rig.track_steps(track, &steps);
+    }
+    rig.act(Play).render(96_000);
+    for (track, expected) in [
+        (KICK, [0, 48_000]),
+        (SNARE, [24_000, 72_000]),
+        (CLAP, [24_000, 78_000]),
+        (CLOSED_HAT, [0, 12_000]),
+        (OPEN_HAT, [36_000, 84_000]),
+        (TOM, [54_000, 60_000]),
+        (RIMSHOT, [18_000, 66_000]),
+        (COWBELL, [0, 90_000]),
+    ] {
+        let frames: Vec<_> = rig
+            .hits
+            .iter()
+            .filter(|h| h.track == track)
+            .map(|h| h.frame)
+            .collect();
+        assert_eq!(frames, expected, "track {track}");
+    }
 }
 
 /// Tempo, sample rate, and where the first four steps must start.
@@ -63,7 +99,7 @@ fn sweeping_the_tempo_never_loses_or_repeats_a_step() {
     }
     assert!(rig.hits.len() > 30);
     for (i, hit) in rig.hits.iter().enumerate() {
-        assert_eq!(hit.step, i % 16);
+        assert_eq!(hit.step, Some(i % 16));
     }
 }
 
@@ -94,7 +130,7 @@ fn stopping_silences_the_sequence_and_playing_again_starts_from_step_1() {
     assert_eq!(rig.hit_frames(), [0, 27_000, 39_000]);
     assert_eq!(
         rig.hits.iter().map(|h| h.step).collect::<Vec<_>>(),
-        [0, 0, 2]
+        [Some(0), Some(0), Some(2)]
     );
 }
 
