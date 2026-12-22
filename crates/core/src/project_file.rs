@@ -18,7 +18,9 @@ use crate::kit::{Kit, Knob};
 use crate::mixer::Silencing;
 use crate::pattern::Pattern;
 use crate::project::Project;
-use crate::{STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE};
+use crate::{
+    PROBABILITY_RANGE, RATCHET_RANGE, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+};
 
 const VERSION: u64 = 1;
 
@@ -108,6 +110,8 @@ impl Project {
             check("track length", track.length, 1..=STEPS)?;
             for step in &track.steps {
                 check("velocity", step.velocity, VELOCITY_RANGE)?;
+                check("probability", step.probability, PROBABILITY_RANGE)?;
+                check("ratchet", step.ratchet, RATCHET_RANGE)?;
             }
         }
         let mut kit = Kit::default();

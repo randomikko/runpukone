@@ -81,6 +81,16 @@ fn rendering_neither_allocates_nor_frees_memory() {
                 step: i % 16,
                 velocity: (i % 128) as u8,
             })
+            .act(SetProbability {
+                track: i % 8,
+                step: (i + 1) % 16,
+                probability: (i % 101) as u8,
+            })
+            .act(SetRatchet {
+                track: i % 8,
+                step: (i + 2) % 16,
+                ratchet: (1 + i % 4) as u8,
+            })
             .act(SetTrackLength {
                 track: i % 8,
                 length: 1 + i % 16,

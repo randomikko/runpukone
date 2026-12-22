@@ -526,3 +526,57 @@ fn a_project_that_cannot_be_opened_leaves_the_take_going() {
     assert!(rig.controller.state().recording);
     assert_eq!(undo_all(&mut rig), [after, Project::default()]);
 }
+
+#[test]
+fn recording_onto_a_step_that_is_on_keeps_its_ratchet() {
+    // Snapping forward to step 2 and back to it.
+    for (played_at, on_this_pass) in [(5000, vec![]), (6100, vec![6000, 8000, 10_000])] {
+        let mut rig = Rig::with_block(48_000.0, 100);
+        rig.track_steps(SNARE, &[1]).act(SetRatchet {
+            track: SNARE,
+            step: 1,
+            ratchet: 3,
+        });
+        let mut expected = project(&rig);
+        expected.pattern.tracks[SNARE].steps[1].velocity = 127;
+        rig.act(ToggleRecording).act(Play).render(played_at);
+        rig.act(PlayAccent { track: SNARE }).render(110_000);
+        assert_eq!(project(&rig), expected);
+        let hits = hits_on(&rig, SNARE).into_iter();
+        let from_pattern: Vec<_> = hits.filter(|hit| hit.1.is_some()).map(|h| h.0).collect();
+        // A step that the hit takes the place of loses its whole ratchet.
+        let next_pass = [102_000, 104_000, 106_000];
+        assert_eq!(from_pattern, [&on_this_pass[..], &next_pass].concat());
+    }
+}
+
+#[test]
+fn recording_onto_a_step_that_is_on_keeps_its_probability() {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.track_steps(SNARE, &[1]).act(SetProbability {
+        track: SNARE,
+        step: 1,
+        probability: 0,
+    });
+    let mut expected = project(&rig);
+    expected.pattern.tracks[SNARE].steps[1].velocity = 127;
+    rig.act(ToggleRecording).act(Play).render(5000);
+    rig.act(PlayAccent { track: SNARE }).render(110_000);
+    assert_eq!(project(&rig), expected);
+    assert_eq!(hits_on(&rig, SNARE), [(5000, None)]);
+}
+
+#[test]
+fn a_recorded_closed_hi_hat_replaces_the_open_one_on_this_pass_whatever_its_probability() {
+    // It has been heard, by hand, though the pattern might have left it out.
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.track_steps(OPEN_HAT, &[1]).act(SetProbability {
+        track: CLOSED_HAT,
+        step: 1,
+        probability: 0,
+    });
+    rig.act(ToggleRecording).act(Play).render(5000);
+    rig.act(PlayVoice { track: CLOSED_HAT }).render(100_000);
+    // On the next pass the closed one stays silent and the open one sounds.
+    assert_eq!(hits_on(&rig, OPEN_HAT), [(102_000, Some(1))]);
+}

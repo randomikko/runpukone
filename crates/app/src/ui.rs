@@ -5,7 +5,8 @@ use eframe::egui::{
     Role, Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 use runpukone_core::{
-    Action, Controller, Knob, STEPS, SWING_RANGE, Step, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
+    Action, Controller, Knob, PROBABILITY_RANGE, RATCHET_RANGE, STEPS, SWING_RANGE, Step,
+    TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
 };
 
 use crate::audio::AudioOutput;
@@ -60,6 +61,8 @@ pub struct App {
     /// The track whose knobs are shown.
     selected: usize,
     pressed: Option<PressedStep>,
+    /// What dragging a step up or down sets.
+    drag_sets: StepValue,
     /// The number field that was being typed into in the last frame.
     typing: Option<Id>,
     /// Whether an undo step is being made.
@@ -74,7 +77,7 @@ struct PressedStep {
     before: Step,
     /// Where the pointer went down.
     y: f32,
-    /// Whether the pointer has moved far enough to set the velocity.
+    /// Whether the pointer has moved far enough to set a value.
     dragged: bool,
     /// Whether the rest of the press does nothing: see [`App::let_go`].
     over: bool,
@@ -99,6 +102,7 @@ impl App {
             title: String::new(),
             selected: 0,
             pressed: None,
+            drag_sets: StepValue::Velocity,
             typing: None,
             editing: false,
         }
@@ -315,7 +319,8 @@ impl App {
                     ui.allocate_exact_size(vec2(width, STEP_HEIGHT), Sense::click_and_drag());
                 self.edit_step(ui, &response, track, step);
                 let state = self.controller.state();
-                let Step { on, velocity } = state.project.pattern.tracks[track].steps[step];
+                let settings = state.project.pattern.tracks[track].steps[step];
+                let on = settings.on;
                 let dragged = self
                     .pressed
                     .as_ref()
@@ -325,12 +330,11 @@ impl App {
                     WidgetInfo::selected(Role::CheckBox, true, on, label)
                 });
                 let look = StepLook {
-                    on,
-                    velocity,
+                    step: settings,
                     alternate: step / 4 % 2 == 1,
                     active: step < state.project.pattern.tracks[track].length,
                     playing: state.playheads.is_some_and(|at| at[track] == step),
-                    show_velocity: dragged,
+                    shown: dragged.then_some(self.drag_sets),
                 };
                 draw_step(ui, rect, &look);
                 if on {
@@ -347,6 +351,28 @@ impl App {
                     .apply(Action::SetTrackLength { track, length });
             }
         });
+    }
+
+    /// Chooses what dragging a step sets.
+    fn step_values(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.x = GAP;
+        ui.set_min_height(24.0);
+        ui.colored_label(TEXT_DIM, "Drag steps to set");
+        for (what, name) in [
+            (StepValue::Velocity, "Velocity"),
+            (StepValue::Probability, "Probability"),
+            (StepValue::Ratchet, "Ratchet"),
+        ] {
+            let chosen = self.drag_sets == what;
+            let (rect, response) = ui.allocate_exact_size(vec2(84.0, 24.0), Sense::click());
+            if response.clicked() {
+                self.drag_sets = what;
+            }
+            response.widget_info(|| {
+                WidgetInfo::selected(Role::RadioButton, true, chosen, format!("Drag sets {name}"))
+            });
+            draw_switch(ui, rect, name, chosen);
+        }
     }
 
     /// The knobs of the selected track.
@@ -378,12 +404,11 @@ impl App {
     }
 
     /// A press turns a step on at once, like a hardware pad. Dragging up or
-    /// down from there sets the velocity, so a step that is already on waits
-    /// for the release before it turns off.
+    /// down from there sets a value, so a step that is already on waits for the
+    /// release before it turns off.
     fn edit_step(&mut self, ui: &Ui, response: &Response, track: usize, step: usize) {
         /// Points the pointer may wander during a click.
         const SLACK: f32 = 4.0;
-        const VELOCITY_PER_POINT: f32 = 1.0;
         let (pressed, down, pointer) = ui.input(|input| {
             let pointer = &input.pointer;
             let (pressed, down) = (pointer.primary_pressed(), pointer.primary_down());
@@ -426,17 +451,13 @@ impl App {
             let up = pointer.map_or(0.0, |pointer| press.y - pointer.y);
             press.dragged |= up.abs() > SLACK;
             if press.dragged {
-                let (min, max) = (*VELOCITY_RANGE.start(), *VELOCITY_RANGE.end());
-                let velocity = f32::from(press.before.velocity) + up * VELOCITY_PER_POINT;
-                let velocity = velocity.round().clamp(min.into(), max.into()) as u8;
-                if velocity
-                    != self.controller.state().project.pattern.tracks[track].steps[step].velocity
-                {
-                    self.controller.apply(Action::SetVelocity {
-                        track,
-                        step,
-                        velocity,
-                    });
+                let what = self.drag_sets;
+                let (min, max) = what.range();
+                let value = f32::from(what.of(&press.before)) + up / what.travel();
+                let value = value.round().clamp(min.into(), max.into()) as u8;
+                let now = self.controller.state().project.pattern.tracks[track].steps[step];
+                if value != what.of(&now) {
+                    self.controller.apply(what.set(track, step, value));
                 }
             }
         } else {
@@ -485,6 +506,7 @@ impl eframe::App for App {
                 ui.add_space(8.0);
                 ui.spacing_mut().item_spacing.y = 8.0;
                 ui.horizontal(|ui| {
+                    self.step_values(ui);
                     let right = egui::Layout::right_to_left(Align::Center);
                     ui.with_layout(right, |ui| ui.colored_label(TEXT_DIM, "Length"));
                 });
@@ -522,14 +544,77 @@ impl eframe::App for App {
     }
 }
 
+/// A number that a step holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StepValue {
+    Velocity,
+    Probability,
+    Ratchet,
+}
+
+impl StepValue {
+    fn range(self) -> (u8, u8) {
+        match self {
+            Self::Velocity => VELOCITY_RANGE,
+            Self::Probability => PROBABILITY_RANGE,
+            Self::Ratchet => RATCHET_RANGE,
+        }
+        .into_inner()
+    }
+
+    /// Points to drag for each unit.
+    fn travel(self) -> f32 {
+        match self {
+            Self::Velocity | Self::Probability => 1.0,
+            Self::Ratchet => 16.0,
+        }
+    }
+
+    fn of(self, step: &Step) -> u8 {
+        match self {
+            Self::Velocity => step.velocity,
+            Self::Probability => step.probability,
+            Self::Ratchet => step.ratchet,
+        }
+    }
+
+    fn set(self, track: usize, step: usize, value: u8) -> Action {
+        match self {
+            Self::Velocity => Action::SetVelocity {
+                track,
+                step,
+                velocity: value,
+            },
+            Self::Probability => Action::SetProbability {
+                track,
+                step,
+                probability: value,
+            },
+            Self::Ratchet => Action::SetRatchet {
+                track,
+                step,
+                ratchet: value,
+            },
+        }
+    }
+
+    fn text(self, value: u8) -> String {
+        match self {
+            Self::Velocity => value.to_string(),
+            Self::Probability => format!("{value}%"),
+            Self::Ratchet => format!("×{value}"),
+        }
+    }
+}
+
 struct StepLook {
-    on: bool,
-    velocity: u8,
+    step: Step,
     alternate: bool,
     /// Whether the step is within the track length.
     active: bool,
     playing: bool,
-    show_velocity: bool,
+    /// The value being dragged, shown as a number.
+    shown: Option<StepValue>,
 }
 
 fn draw_step(ui: &Ui, rect: Rect, look: &StepLook) {
@@ -540,24 +625,39 @@ fn draw_step(ui: &Ui, rect: Rect, look: &StepLook) {
         false => PANEL.lerp_to_gamma(color, INACTIVE_OPACITY),
     };
     let painter = ui.painter();
-    let background = match (look.on, look.alternate) {
+    let background = match (look.step.on, look.alternate) {
         (true, _) => ACCENT_DIM,
         (false, false) => STEP_OFF,
         (false, true) => STEP_OFF_ALTERNATE,
     };
     painter.rect_filled(rect, CORNERS, shade(background));
-    if look.on {
+    if look.step.on {
         // The higher the velocity, the fuller the step.
-        let fullness = f32::from(look.velocity) / f32::from(*VELOCITY_RANGE.end());
+        let fullness = f32::from(look.step.velocity) / f32::from(*VELOCITY_RANGE.end());
         let mut full = rect;
         full.set_top(rect.bottom() - rect.height() * fullness);
         painter
             .with_clip_rect(full.intersect(painter.clip_rect()))
             .rect_filled(rect, CORNERS, shade(ACCENT));
+        // Cut into as many slices as the ratchet has hits.
+        let hits = look.step.ratchet;
+        for cut in 1..hits {
+            let x = rect.left() + rect.width() * f32::from(cut) / f32::from(hits);
+            painter.vline(x, rect.y_range(), egui::Stroke::new(2.0, PANEL));
+        }
     }
-    if look.show_velocity {
-        let (at, font) = (rect.center(), FontId::proportional(15.0));
-        painter.text(at, Align2::CENTER_CENTER, look.velocity, font, PLAYHEAD);
+    let label = |value: StepValue, at: Align2, size: f32| {
+        let text = value.text(value.of(&look.step));
+        let galley = painter.layout_no_wrap(text, FontId::proportional(size), PLAYHEAD);
+        let place = at.align_size_within_rect(galley.size() + vec2(4.0, 0.0), rect.shrink(2.0));
+        painter.rect_filled(place, 3.0, PANEL);
+        let color = shade(PLAYHEAD);
+        painter.galley_with_override_text_color(place.min + vec2(2.0, 0.0), galley, color);
+    };
+    if let Some(value) = look.shown {
+        label(value, Align2::CENTER_CENTER, 15.0);
+    } else if look.step.on && look.step.probability < *PROBABILITY_RANGE.end() {
+        label(StepValue::Probability, Align2::CENTER_BOTTOM, 11.0);
     }
     if look.playing {
         let stroke = egui::Stroke::new(2.0, PLAYHEAD);

@@ -219,3 +219,42 @@ fn recording_carries_on_across_a_move() {
     ];
     assert_eq!(hits, expected);
 }
+
+#[test]
+fn probability_and_ratchet_survive_a_move() {
+    let play = |at_96_khz_from: usize| {
+        let mut rig = Rig::with_block(48_000.0, 500);
+        for step in 0..16 {
+            rig.steps(&[step])
+                .act(SetProbability {
+                    track: 0,
+                    step,
+                    probability: 50,
+                })
+                .act(SetRatchet {
+                    track: 0,
+                    step,
+                    ratchet: 3,
+                });
+        }
+        rig.render(at_96_khz_from);
+        let before = rig.controller.state().clone();
+        rig.renderer.set_sample_rate(96_000.0);
+        rig.render(1000);
+        assert_eq!(*rig.controller.state(), before);
+        rig.hits.clear();
+        // 100 steps of 12 000 frames each.
+        let start = rig.left.len() as u64;
+        rig.act(Play).render(1_200_000);
+        let hits = rig.hits.iter().map(|h| h.frame - start);
+        hits.collect::<Vec<_>>()
+    };
+    let hits = play(1000);
+    // The random numbers carry on as they would have too.
+    assert_eq!(hits, play(0));
+    assert!(hits.len() > 90 && hits.len() < 210);
+    for ratchet in hits.chunks(3) {
+        assert_eq!(ratchet[0] % 12_000, 0);
+        assert_eq!(ratchet[1..], [ratchet[0] + 4000, ratchet[0] + 8000]);
+    }
+}
