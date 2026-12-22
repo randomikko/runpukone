@@ -1,0 +1,11 @@
+[package]
+name = "runpukone"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+runpukone-core = { path = "../core" }
+cpal = "0.18"
+eframe = "0.38"
+rtrb = "0.4"

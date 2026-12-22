@@ -1,0 +1,47 @@
+//! The audio callback must never allocate or free memory.
+
+mod common;
+use common::Rig;
+use runpukone_core::Action::*;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+struct Counting;
+
+thread_local! {
+    static COUNT: Cell<usize> = const { Cell::new(0) };
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        COUNT.with(|c| c.set(c.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        COUNT.with(|c| c.set(c.get() + 1));
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+#[test]
+fn rendering_neither_allocates_nor_frees_memory() {
+    let mut rig = Rig::new(48_000.0);
+    let (mut left, mut right) = (vec![0.0; 512], vec![0.0; 512]);
+    rig.steps(&(0..16).collect::<Vec<_>>()).act(Play);
+    let mut count = 0;
+    for i in 0..2000 {
+        // Reports are left unread, so this covers a full queue as well.
+        rig.act(SetTempo(40.0 + (i % 200) as f64)).act(ToggleStep {
+            track: 0,
+            step: i % 16,
+        });
+        let before = COUNT.get();
+        rig.renderer.render(&mut left, &mut right);
+        count += COUNT.get() - before;
+    }
+    assert!(COUNT.get() > 0, "the counter works");
+    assert_eq!(count, 0);
+}
