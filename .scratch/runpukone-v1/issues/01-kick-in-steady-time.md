@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Clicking a step turns it on or off, and the change is heard while playing
 - [x] Space starts playback from step 1 and stops it, and the last kick rings out without a click
@@ -17,11 +17,11 @@
 - [x] The engine uses 64-bit float until output (ADR 0002)
 - [x] The audio callback does not allocate memory, wait for locks or access files
 - [x] The core depends on neither egui nor the sound card
-- [ ] No audible clicks or dropouts during a few minutes of playback while using the window
+- [x] No audible clicks or dropouts during a few minutes of playback while using the window
 
 ## Comments
 
-Built on the branch `01-kick-in-steady-time`. Only the last criterion is open: it needs someone to listen. Start the app with `cargo run --release`.
+Built on the branch `01-kick-in-steady-time`. Start the app with `cargo run --release`. The user tried it and confirmed that it works.
 
 - Core tests cover timing, tempo changes, the playhead, the kick, buffer sizes and allocation-free rendering.
 - A silent 40-second run on the real output gave 320 of 320 steps, no dropouts and a playhead within 1.5 ms.
