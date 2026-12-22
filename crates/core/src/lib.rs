@@ -29,6 +29,7 @@ pub use renderer::Renderer;
 
 pub const STEPS: usize = 16;
 pub const TRACKS: usize = 8;
+pub const PATTERNS: usize = 16;
 pub(crate) const CLOSED_HAT: usize = 3;
 pub(crate) const OPEN_HAT: usize = 4;
 pub const TEMPO_RANGE: std::ops::RangeInclusive<f64> = 40.0..=240.0;

@@ -1,7 +1,7 @@
 //! Decides when steps start. Knows nothing about sound.
 
 use crate::pattern::{Pattern, Step};
-use crate::{DEFAULT_SWING, DEFAULT_TEMPO, TRACKS};
+use crate::{DEFAULT_SWING, DEFAULT_TEMPO, PATTERNS, TRACKS};
 
 pub(crate) struct Sequencer {
     sample_rate: f64,
@@ -11,7 +11,9 @@ pub(crate) struct Sequencer {
     /// The swing of the two steps being played. Changes wait for the next two,
     /// so that a step never falls between its old place and its new one.
     swing_now: f64,
-    pattern: Pattern,
+    patterns: [Pattern; PATTERNS],
+    /// The pattern being played.
+    pattern: usize,
     /// Where step 0 of this run falls, in fractional frames. All steps are
     /// placed from here, so rounding never accumulates.
     origin: f64,
@@ -27,7 +29,8 @@ impl Sequencer {
             tempo: DEFAULT_TEMPO,
             swing: DEFAULT_SWING,
             swing_now: DEFAULT_SWING,
-            pattern: Pattern::EMPTY,
+            patterns: [Pattern::EMPTY; PATTERNS],
+            pattern: 0,
             origin: 0.0,
             next_step: 0,
         }
@@ -68,16 +71,21 @@ impl Sequencer {
         self.origin = now as f64 - steps_elapsed * self.step_frames();
     }
 
-    pub fn set_step(&mut self, track: usize, step: usize, to: Step) {
-        self.pattern.tracks[track].steps[step] = to;
+    pub fn set_pattern(&mut self, pattern: usize, to: Pattern) {
+        self.patterns[pattern] = to;
     }
 
-    pub fn set_track_length(&mut self, track: usize, length: usize) {
-        self.pattern.tracks[track].length = length;
+    pub fn set_step(&mut self, pattern: usize, track: usize, step: usize, to: Step) {
+        self.patterns[pattern].tracks[track].steps[step] = to;
     }
 
+    pub fn set_track_length(&mut self, pattern: usize, track: usize, length: usize) {
+        self.patterns[pattern].tracks[track].length = length;
+    }
+
+    /// A step of the pattern being played.
     pub fn step(&self, track: usize, step: usize) -> Step {
-        self.pattern.tracks[track].steps[step]
+        self.patterns[self.pattern].tracks[track].steps[step]
     }
 
     /// The frame at which the next step starts, if playing.
@@ -102,7 +110,7 @@ impl Sequencer {
         if step.is_multiple_of(2) {
             self.swing_now = self.swing;
         }
-        self.pattern
+        self.patterns[self.pattern]
             .tracks
             .map(|track| (step % track.length as u64) as usize)
     }

@@ -1,9 +1,13 @@
 use crate::TRACKS;
 use crate::kit::Knob;
-use crate::pattern::Step;
+use crate::pattern::{Pattern, Step};
 
 /// What the controller tells the renderer.
 #[derive(Clone, Copy, Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the renderer would have to free a box, which it must not"
+)]
 pub(crate) enum Command {
     /// `run` numbers each press of play, so that reports can be told apart.
     Play {
@@ -13,11 +17,18 @@ pub(crate) enum Command {
     SetTempo(f64),
     SetSwing(f64),
     SetStep {
+        pattern: usize,
         track: usize,
         step: usize,
         to: Step,
     },
+    /// Sets all steps and track lengths of a pattern at once.
+    SetPattern {
+        pattern: usize,
+        to: Pattern,
+    },
     SetTrackLength {
+        pattern: usize,
         track: usize,
         length: usize,
     },

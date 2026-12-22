@@ -84,10 +84,18 @@ impl Renderer {
                 Command::Stop => self.sequencer.stop(),
                 Command::SetTempo(bpm) => self.sequencer.set_tempo(bpm, self.frame),
                 Command::SetSwing(percent) => self.sequencer.set_swing(percent),
-                Command::SetStep { track, step, to } => self.sequencer.set_step(track, step, to),
-                Command::SetTrackLength { track, length } => {
-                    self.sequencer.set_track_length(track, length)
-                }
+                Command::SetStep {
+                    pattern,
+                    track,
+                    step,
+                    to,
+                } => self.sequencer.set_step(pattern, track, step, to),
+                Command::SetPattern { pattern, to } => self.sequencer.set_pattern(pattern, to),
+                Command::SetTrackLength {
+                    pattern,
+                    track,
+                    length,
+                } => self.sequencer.set_track_length(pattern, track, length),
                 Command::PlayVoice { track } => self.hit(track, None, DEFAULT_VELOCITY),
                 Command::SetKnob { track, knob, value } => {
                     self.kit.set(track, knob, value);

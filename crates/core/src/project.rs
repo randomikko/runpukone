@@ -3,7 +3,7 @@
 use crate::kit::Kit;
 use crate::mixer::Silencing;
 use crate::pattern::Pattern;
-use crate::{DEFAULT_SWING, DEFAULT_TEMPO};
+use crate::{DEFAULT_SWING, DEFAULT_TEMPO, PATTERNS};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
@@ -11,7 +11,7 @@ pub struct Project {
     pub tempo: f64,
     /// In percent.
     pub swing: f64,
-    pub pattern: Pattern,
+    pub patterns: [Pattern; PATTERNS],
     pub kit: Kit,
     pub silencing: Silencing,
 }
@@ -22,7 +22,7 @@ impl Default for Project {
         Self {
             tempo: DEFAULT_TEMPO,
             swing: DEFAULT_SWING,
-            pattern: Pattern::EMPTY,
+            patterns: [Pattern::EMPTY; PATTERNS],
             kit: Kit::default(),
             silencing: Silencing::default(),
         }

@@ -286,7 +286,7 @@ impl App {
                     ui.allocate_exact_size(vec2(width, STEP_HEIGHT), Sense::click_and_drag());
                 self.edit_step(ui, &response, track, step);
                 let state = self.controller.state();
-                let Step { on, velocity } = state.project.pattern.tracks[track].steps[step];
+                let Step { on, velocity } = state.shown_pattern().tracks[track].steps[step];
                 let dragged = self
                     .pressed
                     .as_ref()
@@ -299,7 +299,7 @@ impl App {
                     on,
                     velocity,
                     alternate: step / 4 % 2 == 1,
-                    active: step < state.project.pattern.tracks[track].length,
+                    active: step < state.shown_pattern().tracks[track].length,
                     playing: state.playheads.is_some_and(|at| at[track] == step),
                     show_velocity: dragged,
                 };
@@ -308,7 +308,7 @@ impl App {
                     response.on_hover_cursor(CursorIcon::ResizeVertical);
                 }
             }
-            let mut length = self.controller.state().project.pattern.tracks[track].length;
+            let mut length = self.controller.state().shown_pattern().tracks[track].length;
             let value = DragValue::new(&mut length).range(1..=STEPS).speed(0.1);
             let response = ui
                 .add_sized([LENGTH_WIDTH, 24.0], value)
@@ -365,7 +365,7 @@ impl App {
             && let Some(pointer) = pointer
         {
             self.selected = track;
-            let before = self.controller.state().project.pattern.tracks[track].steps[step];
+            let before = self.controller.state().shown_pattern().tracks[track].steps[step];
             if !before.on {
                 self.controller.apply(Action::ToggleStep { track, step });
             }
@@ -401,7 +401,7 @@ impl App {
                 let velocity = f32::from(press.before.velocity) + up * VELOCITY_PER_POINT;
                 let velocity = velocity.round().clamp(min.into(), max.into()) as u8;
                 if velocity
-                    != self.controller.state().project.pattern.tracks[track].steps[step].velocity
+                    != self.controller.state().shown_pattern().tracks[track].steps[step].velocity
                 {
                     self.controller.apply(Action::SetVelocity {
                         track,

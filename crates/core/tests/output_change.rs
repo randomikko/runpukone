@@ -185,5 +185,5 @@ fn undone_and_redone_edits_survive_a_move() {
     rig.act(Redo).render(24_000);
     rig.act(Undo).act(Undo);
     assert_eq!(rig.controller.state().project.tempo, 240.0);
-    assert_eq!(rig.controller.state().project.pattern.tracks[0].length, 16);
+    assert_eq!(rig.controller.state().shown_pattern().tracks[0].length, 16);
 }

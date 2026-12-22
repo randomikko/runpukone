@@ -8,7 +8,7 @@ use crate::demo;
 use crate::history::History;
 use crate::kit::Knob;
 use crate::messages::{Command, Hit, Report};
-use crate::pattern::Step;
+use crate::pattern::{Pattern, Step};
 use crate::project::Project;
 use crate::project_file::OpenError;
 use crate::{STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE};
@@ -71,8 +71,17 @@ pub enum Action {
 pub struct State {
     pub playing: bool,
     pub project: Project,
+    /// The pattern that is shown and edited, counted from 0.
+    pub pattern: usize,
     /// The step being heard right now on each track, while playing.
     pub playheads: Option<[usize; TRACKS]>,
+}
+
+impl State {
+    /// The pattern that is shown and edited.
+    pub fn shown_pattern(&self) -> &Pattern {
+        &self.project.patterns[self.pattern]
+    }
 }
 
 /// The interface's half of the core.
@@ -104,6 +113,7 @@ impl Controller {
             state: State {
                 playing: false,
                 project: Project::default(),
+                pattern: 0,
                 playheads: None,
             },
             saved: Project::default(),
@@ -155,8 +165,13 @@ impl Controller {
             }
             Action::SetTrackLength { track, length } => {
                 let length = length.clamp(1, STEPS);
-                self.state.project.pattern.tracks[track].length = length;
-                self.send(Command::SetTrackLength { track, length });
+                let pattern = self.state.pattern;
+                self.state.project.patterns[pattern].tracks[track].length = length;
+                self.send(Command::SetTrackLength {
+                    pattern,
+                    track,
+                    length,
+                });
             }
             Action::PlayVoice { track } => {
                 assert!(track < TRACKS, "no track {track}");
@@ -274,7 +289,7 @@ impl Controller {
         let Project {
             tempo,
             swing,
-            pattern,
+            patterns,
             kit,
             silencing,
         } = project;
@@ -284,17 +299,12 @@ impl Controller {
         if swing != old.swing {
             self.send(Command::SetSwing(swing));
         }
+        for (pattern, to) in patterns.into_iter().enumerate() {
+            if to != old.patterns[pattern] {
+                self.send(Command::SetPattern { pattern, to });
+            }
+        }
         for track in 0..TRACKS {
-            let (to, from) = (&pattern.tracks[track], &old.pattern.tracks[track]);
-            for (step, to) in to.steps.into_iter().enumerate() {
-                if to != from.steps[step] {
-                    self.send(Command::SetStep { track, step, to });
-                }
-            }
-            if to.length != from.length {
-                let length = to.length;
-                self.send(Command::SetTrackLength { track, length });
-            }
             for &knob in Knob::of(track) {
                 let value = kit.get(track, knob);
                 if value != old.kit.get(track, knob) {
@@ -313,10 +323,16 @@ impl Controller {
     }
 
     fn edit_step(&mut self, track: usize, step: usize, edit: impl FnOnce(&mut Step)) {
-        let to = &mut self.state.project.pattern.tracks[track].steps[step];
+        let pattern = self.state.pattern;
+        let to = &mut self.state.project.patterns[pattern].tracks[track].steps[step];
         edit(to);
         let to = *to;
-        self.send(Command::SetStep { track, step, to });
+        self.send(Command::SetStep {
+            pattern,
+            track,
+            step,
+            to,
+        });
     }
 
     /// Starts over with another project. All ways to do that come through here.

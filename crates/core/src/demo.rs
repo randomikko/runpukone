@@ -34,7 +34,7 @@ pub(crate) fn project() -> Project {
         swing: 57.0,
         ..Project::default()
     };
-    for (track, row) in project.pattern.tracks.iter_mut().zip(ROWS) {
+    for (track, row) in project.patterns[0].tracks.iter_mut().zip(ROWS) {
         track.length = row.len();
         for (step, mark) in track.steps.iter_mut().zip(row.chars()) {
             let velocity = match mark {
