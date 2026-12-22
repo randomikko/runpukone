@@ -1,7 +1,6 @@
 //! The beat that is there when the app starts.
 
 use crate::kit::Knob;
-use crate::pattern::Step;
 use crate::project::Project;
 use crate::{DEFAULT_VELOCITY, TRACKS};
 
@@ -43,7 +42,8 @@ pub(crate) fn project() -> Project {
                 'o' => 60,
                 _ => continue,
             };
-            *step = Step { on: true, velocity };
+            step.on = true;
+            step.velocity = velocity;
         }
     }
     for (track, knob, value) in KNOBS {

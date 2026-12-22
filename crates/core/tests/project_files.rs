@@ -3,7 +3,7 @@
 mod common;
 use common::{KICK, Rig, SNARE};
 use runpukone_core::Action::*;
-use runpukone_core::{Knob, PATTERNS, Pattern};
+use runpukone_core::{Knob, PATTERNS, Pattern, Project};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -19,7 +19,9 @@ fn new_file() -> (TempDir, PathBuf) {
 
 /// Moves everything in a project away from its default.
 fn change_everything(rig: &mut Rig) {
-    rig.act(SetTempo(133.7)).act(SetSwing(61.3));
+    rig.act(SetTempo(133.7))
+        .act(SetSwing(61.3))
+        .act(SetDrive(100.0 / 3.0));
     for pattern in 1..PATTERNS {
         rig.act(ChoosePattern(pattern));
         rig.track_steps(pattern % 8, &[pattern]);
@@ -41,6 +43,18 @@ fn change_everything(rig: &mut Rig) {
                 track,
                 step,
                 velocity,
+            });
+            let probability = (99 - 6 * step - track) as u8;
+            rig.act(SetProbability {
+                track,
+                step,
+                probability,
+            });
+            let ratchet = (1 + (step + track) % 4) as u8;
+            rig.act(SetRatchet {
+                track,
+                step,
+                ratchet,
             });
         }
         for (i, &knob) in Knob::of(track).iter().enumerate() {
@@ -142,6 +156,8 @@ fn a_file_with_a_value_out_of_range_is_refused() {
         ("/tempo", json!(39.9)),
         ("/tempo", json!(1e300)),
         ("/swing", json!(76)),
+        ("/effects/drive", json!(-0.1)),
+        ("/effects/drive", json!(100.1)),
         ("/kit/0/drive", json!(-1)),
         ("/kit/7/tune", json!(12.5)),
         ("/patterns/0/tracks/3/length", json!(0)),
@@ -149,6 +165,10 @@ fn a_file_with_a_value_out_of_range_is_refused() {
         ("/patterns/0/tracks/3/steps/5/velocity", json!(0)),
         ("/patterns/0/tracks/3/steps/5/velocity", json!(128)),
         ("/patterns/0/tracks/3/steps/5/velocity", json!(1000)),
+        ("/patterns/0/tracks/3/steps/5/probability", json!(101)),
+        ("/patterns/0/tracks/3/steps/5/probability", json!(-1)),
+        ("/patterns/0/tracks/3/steps/5/ratchet", json!(0)),
+        ("/patterns/0/tracks/3/steps/5/ratchet", json!(5)),
         ("/patterns/15/tracks/7/steps/15/velocity", json!(0)),
         ("/patterns/15/tracks/7/length", json!(0)),
     ] {
@@ -162,6 +182,25 @@ fn a_file_with_a_value_out_of_range_is_refused() {
         let message = refused(&altered(|json| *json.pointer_mut(place).unwrap() = value));
         assert!(message.contains("damaged"), "{place}: {message}");
     }
+}
+
+#[test]
+fn a_file_from_before_steps_had_a_probability_and_a_ratchet_plays_as_it_did() {
+    let (_folder, path) = new_file();
+    let old = altered(|json| {
+        for track in json["patterns"][0]["tracks"].as_array_mut().unwrap() {
+            for step in track["steps"].as_array_mut().unwrap() {
+                let step = step.as_object_mut().unwrap();
+                step.remove("probability").unwrap();
+                step.remove("ratchet").unwrap();
+            }
+        }
+    });
+    fs::write(&path, old).unwrap();
+    let mut rig = Rig::new(48_000.0);
+    rig.controller.open(&path).unwrap();
+    let project = &rig.controller.state().project;
+    assert_eq!(*project, runpukone_core::Project::default());
 }
 
 #[test]
@@ -209,6 +248,18 @@ fn a_damaged_file_is_refused() {
         let message = refused(&contents);
         assert!(message.contains("damaged"), "{what}: {message}");
     }
+}
+
+#[test]
+fn a_file_from_before_there_were_effects_opens_without_any() {
+    let (_folder, path) = new_file();
+    let old = altered(|json| {
+        json.as_object_mut().unwrap().remove("effects").unwrap();
+    });
+    fs::write(&path, old).unwrap();
+    let mut rig = Rig::new(48_000.0);
+    rig.act(SetDrive(50.0)).controller.open(&path).unwrap();
+    assert_eq!(rig.controller.state().project, Project::default());
 }
 
 #[test]
@@ -277,12 +328,23 @@ fn changes_are_unsaved_until_they_are_saved_or_taken_back() {
             step: 3,
             velocity: 9,
         },
+        SetProbability {
+            track: 1,
+            step: 3,
+            probability: 9,
+        },
+        SetRatchet {
+            track: 1,
+            step: 3,
+            ratchet: 2,
+        },
         SetTrackLength {
             track: 1,
             length: 9,
         },
         SetTempo(99.0),
         SetSwing(66.0),
+        SetDrive(66.0),
         SetKnob {
             track: 1,
             knob: Knob::Tone,

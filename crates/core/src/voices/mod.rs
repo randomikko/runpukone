@@ -99,7 +99,8 @@ struct Struck<S> {
     /// Whether `current` has yet to give its first sample.
     unheard: bool,
     /// Strikes that were cut off, newest first, fading out so they don't
-    /// click. A fade is over in 17 ms, so there are rarely two at once.
+    /// click. A fade is over in 17 ms and the fastest ratchet strikes every 8 ms,
+    /// so there are at most three at once.
     fading: [Option<(S, Decay)>; 3],
 }
 

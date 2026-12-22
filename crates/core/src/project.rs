@@ -1,5 +1,6 @@
 //! The project: everything the user can edit, as plain data.
 
+use crate::effects::Effects;
 use crate::kit::Kit;
 use crate::mixer::Silencing;
 use crate::pattern::Pattern;
@@ -14,6 +15,7 @@ pub struct Project {
     pub patterns: [Pattern; PATTERNS],
     pub kit: Kit,
     pub silencing: Silencing,
+    pub effects: Effects,
 }
 
 /// The empty project.
@@ -25,6 +27,7 @@ impl Default for Project {
             patterns: [Pattern::EMPTY; PATTERNS],
             kit: Kit::default(),
             silencing: Silencing::default(),
+            effects: Effects::default(),
         }
     }
 }

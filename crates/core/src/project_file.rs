@@ -1,7 +1,7 @@
 //! Turns a project into a file and back.
 //!
-//! The file is JSON. The pattern and silencing types are stored as they are, so
-//! renaming a field in them changes the format.
+//! The file is JSON. The pattern, silencing and effects types are stored as they
+//! are, so renaming a field in them changes the format.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -14,11 +14,15 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::effects::{DRIVE_RANGE, Effects};
 use crate::kit::{Kit, Knob};
 use crate::mixer::Silencing;
 use crate::pattern::Pattern;
 use crate::project::Project;
-use crate::{PATTERNS, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE};
+use crate::{
+    PATTERNS, PROBABILITY_RANGE, RATCHET_RANGE, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS,
+    VELOCITY_RANGE,
+};
 
 const VERSION: u64 = 1;
 
@@ -30,6 +34,8 @@ struct File {
     /// The knobs of each track's voice, by name.
     kit: [BTreeMap<String, f64>; TRACKS],
     silencing: Silencing,
+    #[serde(default)]
+    effects: Effects,
     /// Files saved before there were 16 patterns hold fewer. The rest are empty.
     patterns: Vec<Pattern>,
 }
@@ -86,6 +92,7 @@ impl Project {
                     .collect()
             }),
             silencing: self.silencing,
+            effects: self.effects,
             patterns: self.patterns.to_vec(),
         };
         serde_json::to_vec_pretty(&file).expect("a project is always valid JSON")
@@ -105,11 +112,14 @@ impl Project {
         let file: File = serde_json::from_slice(json)?;
         check("tempo", file.tempo, TEMPO_RANGE)?;
         check("swing", file.swing, SWING_RANGE)?;
+        check("master drive", file.effects.drive, DRIVE_RANGE)?;
         check("number of patterns", file.patterns.len(), 1..=PATTERNS)?;
         for track in file.patterns.iter().flat_map(|pattern| &pattern.tracks) {
             check("track length", track.length, 1..=STEPS)?;
             for step in &track.steps {
                 check("velocity", step.velocity, VELOCITY_RANGE)?;
+                check("probability", step.probability, PROBABILITY_RANGE)?;
+                check("ratchet", step.ratchet, RATCHET_RANGE)?;
             }
         }
         let mut kit = Kit::default();
@@ -132,6 +142,7 @@ impl Project {
             patterns,
             kit,
             silencing: file.silencing,
+            effects: file.effects,
         })
     }
 

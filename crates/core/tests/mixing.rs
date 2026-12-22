@@ -30,10 +30,24 @@ fn strike_after(track: usize, actions: &[runpukone_core::Action]) -> Rig {
 #[test]
 fn level_goes_from_silence_through_the_normal_level_to_twice_as_loud() {
     for track in 0..8 {
-        let peak_at = |level| peak(&strike_after(track, &[set(track, Knob::Level, level)]).left);
-        let normal = peak(&strike_after(track, &[]).left);
+        // Soft hits, so that not even the loudest reaches the limiter.
+        let peak_at = |level| {
+            let mut rig = Rig::new(48_000.0);
+            rig.track_steps(track, &[0])
+                .act(SetVelocity {
+                    track,
+                    step: 0,
+                    velocity: 60,
+                })
+                .act(set(track, Knob::Level, level))
+                .act(Play)
+                .render(48_000);
+            peak(&rig.left)
+        };
+        let normal = peak_at(Knob::Level.default());
+        assert!(normal > 0.0, "track {track}");
         assert_eq!(peak_at(0.0), 0.0, "track {track}");
-        assert_eq!(peak_at(50.0), normal, "track {track}");
+        assert!((peak_at(25.0) / normal - 0.5).abs() < 1e-9);
         assert!((peak_at(100.0) / normal - 2.0).abs() < 1e-9);
     }
 }
@@ -175,13 +189,14 @@ fn velocity_and_level_work_together() {
     let is_louder_by = |ratio: f64, a: &[f64], b: &[f64]| {
         a.iter().zip(b).all(|(a, b)| (a - ratio * b).abs() < 1e-12)
     };
-    let (hard, soft) = (render(127, 50.0), render(40, 50.0));
+    // Not so hard that the limiter turns it down.
+    let (hard, soft) = (render(85, 50.0), render(40, 50.0));
     assert!(peak(&hard) > 2.0 * peak(&soft));
     // The level knob scales hard and soft hits alike...
-    assert!(is_louder_by(2.0, &render(127, 100.0), &hard));
+    assert!(is_louder_by(2.0, &render(85, 100.0), &hard));
     assert!(is_louder_by(2.0, &render(40, 100.0), &soft));
     assert!(is_louder_by(0.5, &render(40, 25.0), &soft));
-    assert_eq!(peak(&render(127, 0.0)), 0.0);
+    assert_eq!(peak(&render(85, 0.0)), 0.0);
 
     // ...also when it is turned while a soft hit rings.
     let mut turned = Rig::with_block(48_000.0, 480);

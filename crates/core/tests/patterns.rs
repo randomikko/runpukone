@@ -551,3 +551,137 @@ fn a_pattern_of_more_edits_than_the_queue_holds_arrives_in_full() {
         assert_eq!(rig.hits.len(), left - both.count(), "pattern {pattern}");
     }
 }
+
+/// Turns on a step with this ratchet and velocity in the shown pattern.
+fn ratchet_step(rig: &mut Rig, track: usize, step: usize, ratchet: u8, velocity: u8) {
+    rig.track_steps(track, &[step])
+        .act(SetRatchet {
+            track,
+            step,
+            ratchet,
+        })
+        .act(SetVelocity {
+            track,
+            step,
+            velocity,
+        });
+}
+
+#[test]
+fn a_ratchet_on_the_last_step_before_a_switch_ends_and_the_new_pattern_starts_in_time() {
+    // The other pattern's step with the same place is off, or has another
+    // ratchet and velocity, in both directions.
+    for others_on in [false, true] {
+        for block in [1, 256, 1000] {
+            let mut rig = Rig::with_block(48_000.0, block);
+            ratchet_step(&mut rig, KICK, 15, 4, 40);
+            rig.act(ChoosePattern(1));
+            ratchet_step(&mut rig, KICK, 0, 3, 90);
+            if others_on {
+                ratchet_step(&mut rig, KICK, 15, 2, 91);
+                rig.act(ChoosePattern(0));
+                ratchet_step(&mut rig, KICK, 0, 1, 41);
+            }
+            rig.act(ChoosePattern(0)).act(Play).render(90_100);
+            rig.act(ChoosePattern(1)).render(20_000);
+            let hits: Vec<_> = rig.hits.iter().map(|h| (h.frame, h.velocity)).collect();
+            let mut expected = vec![
+                (90_000, 40),
+                (91_500, 40),
+                (93_000, 40),
+                (94_500, 40),
+                (96_000, 90),
+                (98_000, 90),
+                (100_000, 90),
+            ];
+            if others_on {
+                expected.insert(0, (0, 41));
+            }
+            assert_eq!(hits, expected, "blocks of {block}");
+        }
+    }
+}
+
+#[test]
+fn a_swung_ratchet_before_a_switch_ends_on_the_bar_line() {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    ratchet_step(&mut rig, KICK, 15, 3, 40);
+    rig.act(ChoosePattern(1));
+    ratchet_step(&mut rig, KICK, 0, 2, 90);
+    rig.act(ChoosePattern(0)).act(SetSwing(75.0));
+    rig.act(Play).render(1000).act(ChoosePattern(1));
+    rig.render(110_000);
+    // Step 16 starts half a step late and is half as long as others, and step 1
+    // is one and a half times as long.
+    let expected = [93_000, 94_000, 95_000, 96_000, 100_500];
+    assert_eq!(rig.hit_frames(), expected);
+}
+
+#[test]
+fn an_edit_to_the_pattern_still_being_heard_leaves_the_new_one_s_ratchet_alone() {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.latency = 3000;
+    for pattern in [1, 0] {
+        rig.act(ChoosePattern(pattern));
+        ratchet_step(&mut rig, KICK, 0, 4, 90);
+    }
+    rig.act(Play).render(1000).act(ChoosePattern(1));
+    // Rendered to the middle of the new pattern's first ratchet.
+    rig.render(97_100 - 1000);
+    assert_eq!(patterns(&rig), (0, Some(1)));
+    rig.steps(&[0]).render(10_000);
+    let after = rig.hit_frames().split_off(4);
+    assert_eq!(after, [96_000, 97_500, 99_000, 100_500]);
+}
+
+#[test]
+fn hi_hats_on_either_side_of_a_switch_do_not_silence_each_other() {
+    // A closed hi-hat on the last step, and an open one on the first.
+    let mut rig = Rig::with_block(48_000.0, 100);
+    ratchet_step(&mut rig, CLOSED_HAT, 15, 2, 40);
+    rig.act(ChoosePattern(1));
+    ratchet_step(&mut rig, OPEN_HAT, 0, 2, 90);
+    rig.act(ChoosePattern(0)).act(Play).render(1000);
+    rig.act(ChoosePattern(1)).render(110_000);
+    let expected = [
+        (90_000, CLOSED_HAT),
+        (93_000, CLOSED_HAT),
+        (96_000, OPEN_HAT),
+        (99_000, OPEN_HAT),
+    ];
+    assert_eq!(bars(&rig), expected);
+}
+
+#[test]
+fn a_ratchet_ends_when_another_project_is_opened() {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    ratchet_step(&mut rig, KICK, 0, 4, 40);
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("beat");
+    rig.controller.save(&path).unwrap();
+    rig.act(Play).render(2000);
+    rig.controller.open(&path).unwrap();
+    rig.render(100_000);
+    // Two of four, and then the new project's on the next pass.
+    let expected = [0, 1500, 96_000, 97_500, 99_000, 100_500];
+    assert_eq!(rig.hit_frames(), expected);
+}
+
+#[test]
+fn each_pattern_has_its_own_probabilities() {
+    let mut rig = Rig::with_block(48_000.0, 1000);
+    for (pattern, probability) in [(1, 0), (0, 100)] {
+        rig.act(ChoosePattern(pattern)).steps(&[0, 15]);
+        for step in [0, 15] {
+            rig.act(SetProbability {
+                track: KICK,
+                step,
+                probability,
+            });
+        }
+    }
+    rig.act(Play).render(1000);
+    rig.act(ChoosePattern(1)).render(96_000);
+    rig.act(ChoosePattern(0)).render(96_000);
+    assert_eq!(rig.hit_frames(), [0, 90_000, 192_000]);
+}

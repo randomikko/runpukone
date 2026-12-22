@@ -5,6 +5,7 @@ use std::path::Path;
 use rtrb::{Consumer, Producer};
 
 use crate::demo;
+use crate::effects::{DRIVE_RANGE, Effects};
 use crate::history::History;
 use crate::kit::Knob;
 use crate::messages::{COMMANDS, Command, Hit, Report, RunStep};
@@ -12,8 +13,8 @@ use crate::pattern::{Pattern, Step};
 use crate::project::Project;
 use crate::project_file::OpenError;
 use crate::{
-    ACCENT_VELOCITY, DEFAULT_VELOCITY, PATTERNS, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS,
-    VELOCITY_RANGE,
+    ACCENT_VELOCITY, DEFAULT_VELOCITY, PATTERNS, PROBABILITY_RANGE, RATCHET_RANGE, STEPS,
+    SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
 };
 
 /// The one that a project opens with.
@@ -44,6 +45,21 @@ pub enum Action {
         track: usize,
         step: usize,
         velocity: u8,
+    },
+    /// How often the step plays when it comes up, in percent, kept within
+    /// [`PROBABILITY_RANGE`]. That is decided once each time, for all hits of a
+    /// ratchet.
+    SetProbability {
+        track: usize,
+        step: usize,
+        probability: u8,
+    },
+    /// How many hits the step holds, kept within [`RATCHET_RANGE`]. If the step
+    /// is just being played, it goes on as it started.
+    SetRatchet {
+        track: usize,
+        step: usize,
+        ratchet: u8,
     },
     /// Kept from 1 to [`STEPS`]. Steps beyond it are kept but don't play.
     SetTrackLength {
@@ -80,6 +96,8 @@ pub enum Action {
     ToggleSolo {
         track: usize,
     },
+    /// Distortion of the whole beat, kept within [`DRIVE_RANGE`].
+    SetDrive(f64),
     /// Starts an edit made of several actions, such as a drag. Undo treats
     /// everything up to [`Action::EndEdit`] as one edit. Edits don't nest:
     /// beginning another one ends this one.
@@ -239,6 +257,27 @@ impl Controller {
                     step.velocity = velocity
                 });
             }
+            Action::SetProbability {
+                track,
+                step,
+                probability,
+            } => {
+                let (min, max) = PROBABILITY_RANGE.into_inner();
+                let probability = probability.clamp(min, max);
+                self.edit_step(self.state.pattern, track, step, |step| {
+                    step.probability = probability
+                });
+            }
+            Action::SetRatchet {
+                track,
+                step,
+                ratchet,
+            } => {
+                let ratchet = ratchet.clamp(*RATCHET_RANGE.start(), *RATCHET_RANGE.end());
+                self.edit_step(self.state.pattern, track, step, |step| {
+                    step.ratchet = ratchet
+                });
+            }
             Action::SetTrackLength { track, length } => {
                 let length = length.clamp(1, STEPS);
                 let pattern = self.state.pattern;
@@ -272,6 +311,13 @@ impl Controller {
                 let on = !self.state.project.silencing.soloed[track];
                 self.state.project.silencing.soloed[track] = on;
                 self.send(Command::SetSolo { track, on });
+            }
+            Action::SetDrive(drive) => {
+                if drive.is_finite() {
+                    let drive = drive.clamp(*DRIVE_RANGE.start(), *DRIVE_RANGE.end());
+                    self.state.project.effects.drive = drive;
+                    self.send(Command::SetDrive(drive));
+                }
             }
             Action::BeginEdit => self.history.begin(&self.state.project),
             Action::EndEdit => self.history.end(&self.state.project),
@@ -396,12 +442,16 @@ impl Controller {
             patterns,
             kit,
             silencing,
+            effects: Effects { drive },
         } = project;
         if tempo != old.tempo {
             self.send(Command::SetTempo(tempo));
         }
         if swing != old.swing {
             self.send(Command::SetSwing(swing));
+        }
+        if drive != old.effects.drive {
+            self.send(Command::SetDrive(drive));
         }
         for (pattern, to) in patterns.into_iter().enumerate() {
             if to != old.patterns[pattern] {

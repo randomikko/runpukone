@@ -4,6 +4,7 @@ mod common;
 use common::*;
 use runpukone_core::Action::*;
 use runpukone_core::Hit;
+use runpukone_core::Knob;
 
 #[test]
 fn a_voice_played_while_stopped_sounds_at_once() {
@@ -53,7 +54,10 @@ fn playing_a_voice_on_or_just_before_its_own_step_does_not_click() {
     // Step 2 falls on frame 6000, while the kick of step 1 may still ring.
     let render = |steps: &[usize], early: usize| {
         let mut rig = Rig::with_block(48_000.0, 10);
+        // Quiet enough that two at once don't reach the limiter.
+        let (track, knob, value) = (KICK, Knob::Level, 25.0);
         rig.steps(steps)
+            .act(SetKnob { track, knob, value })
             .act(Play)
             .render(6000 - early)
             .act(PlayVoice { track: KICK })
@@ -67,7 +71,7 @@ fn playing_a_voice_on_or_just_before_its_own_step_does_not_click() {
         let ringing = &ringing[5000..];
         assert!(ringing[0].abs() > 0.0);
         assert!(
-            biggest_jump(ringing) < 0.02,
+            biggest_jump(ringing) < 0.01,
             "{early} frames early: jumps by {}",
             biggest_jump(ringing)
         );
