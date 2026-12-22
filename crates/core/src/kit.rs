@@ -5,7 +5,8 @@ use std::ops::RangeInclusive;
 use crate::{CLOSED_HAT, OPEN_HAT, TRACKS};
 
 /// A setting that shapes a voice. Which ones a track has is up to its voice:
-/// see [`Knob::of`].
+/// see [`Knob::of`]. Unless noted, a knob goes from 0 to 100, and 50 is how the
+/// voice was designed to sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Knob {
     /// 50 is the voice's normal level, and 100 twice that.
@@ -17,7 +18,7 @@ pub enum Knob {
     Decay,
     /// The beater's click in a kick.
     Click,
-    /// Distortion of a kick. The only knob that is normally at 0.
+    /// Distortion of a kick. Normally at 0, which is none.
     Drive,
     /// The rattle of a snare's wires.
     Snappiness,
