@@ -138,7 +138,7 @@ Runpukone, a standalone drum machine for Apple Silicon Macs. It opens with a dem
 These were not discussed. They can be changed without affecting the rest of the plan.
 
 - Swing delays every second step and ranges from 50% (straight) to 75%.
-- A normal recorded hit has velocity 100 and an accent has 127. Recording onto a step that is already on replaces its velocity and keeps its probability and ratchet.
+- A normal recorded hit has velocity 100 and an accent has 127. Recording onto a step that is already on replaces its velocity and keeps its probability and ratchet. Recording onto a step that is off turns it on with 100% probability and a single hit, so that what was played is what is heard back.
 - If the closed and open hi-hat fall on the same step, only the closed one sounds.
 - Voice-specific controls: kick click and drive, snare snappiness and tone, clap spread, hi-hat tone, tom pitch sweep, rimshot tone, cowbell tone.
 - One knob drag is one undo step, and so is one recording take. Playback and pattern switching are not undoable.
