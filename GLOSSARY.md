@@ -53,3 +53,15 @@ _Avoid_: Song, session
 **Recovery file**:
 The app's own copy of unsaved work, there only so that a crash doesn't lose it. It is never the file the user saved.
 _Avoid_: Backup, autosave file
+
+**Stereo mix**:
+An export of a pattern as one file, with everything as it is heard.
+_Avoid_: Bounce, master
+
+**Track file**:
+An export of one track alone, after level and pan but without reverb, delay, drive or limiter.
+_Avoid_: Stem, multitrack
+
+**Tail**:
+What still sounds after the last bar: the last hits, and in a stereo mix also the reverb and the echoes.
+_Avoid_: Release, ring-out
