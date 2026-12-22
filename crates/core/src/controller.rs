@@ -2,13 +2,12 @@ use std::collections::VecDeque;
 
 use rtrb::{Consumer, Producer};
 
-use crate::kit::{Kit, Knob};
+use crate::history::History;
+use crate::kit::Knob;
 use crate::messages::{Command, Hit, Report};
-use crate::mixer::Silencing;
-use crate::pattern::{Pattern, Step};
-use crate::{
-    DEFAULT_SWING, DEFAULT_TEMPO, STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE,
-};
+use crate::pattern::Step;
+use crate::project::Project;
+use crate::{STEPS, SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE};
 
 /// Everything a person can do to the drum machine.
 #[derive(Clone, Copy, Debug)]
@@ -51,17 +50,23 @@ pub enum Action {
     ToggleSolo {
         track: usize,
     },
+    /// Starts an edit made of several actions, such as a drag. Undo treats
+    /// everything up to [`Action::EndEdit`] as one edit. Edits don't nest:
+    /// beginning another one ends this one.
+    BeginEdit,
+    EndEdit,
+    /// Takes back the latest edit to the project. Playback goes on.
+    Undo,
+    /// Brings back the latest edit that was undone, unless the project has been
+    /// edited since.
+    Redo,
 }
 
 /// What the interface draws.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub playing: bool,
-    pub tempo: f64,
-    pub swing: f64,
-    pub pattern: Pattern,
-    pub kit: Kit,
-    pub silencing: Silencing,
+    pub project: Project,
     /// The step being heard right now on each track, while playing.
     pub playheads: Option<[usize; TRACKS]>,
 }
@@ -78,6 +83,7 @@ pub struct Controller {
     coming_steps: VecDeque<(u64, [usize; TRACKS])>,
     run: u64,
     state: State,
+    history: History,
 }
 
 impl Controller {
@@ -91,13 +97,10 @@ impl Controller {
             run: 0,
             state: State {
                 playing: false,
-                tempo: DEFAULT_TEMPO,
-                swing: DEFAULT_SWING,
-                pattern: Pattern::EMPTY,
-                kit: Kit::default(),
-                silencing: Silencing::default(),
+                project: Project::default(),
                 playheads: None,
             },
+            history: History::new(Project::default()),
         }
     }
 
@@ -121,14 +124,14 @@ impl Controller {
             Action::SetTempo(bpm) => {
                 if bpm.is_finite() {
                     let bpm = bpm.clamp(*TEMPO_RANGE.start(), *TEMPO_RANGE.end());
-                    self.state.tempo = bpm;
+                    self.state.project.tempo = bpm;
                     self.send(Command::SetTempo(bpm));
                 }
             }
             Action::SetSwing(percent) => {
                 if percent.is_finite() {
                     let percent = percent.clamp(*SWING_RANGE.start(), *SWING_RANGE.end());
-                    self.state.swing = percent;
+                    self.state.project.swing = percent;
                     self.send(Command::SetSwing(percent));
                 }
             }
@@ -145,7 +148,7 @@ impl Controller {
             }
             Action::SetTrackLength { track, length } => {
                 let length = length.clamp(1, STEPS);
-                self.state.pattern.tracks[track].length = length;
+                self.state.project.pattern.tracks[track].length = length;
                 self.send(Command::SetTrackLength { track, length });
             }
             Action::PlayVoice { track } => {
@@ -158,22 +161,41 @@ impl Controller {
                     "track {track} has no {knob:?}"
                 );
                 if value.is_finite() {
-                    self.state.kit.set(track, knob, value);
-                    let value = self.state.kit.get(track, knob);
+                    self.state.project.kit.set(track, knob, value);
+                    let value = self.state.project.kit.get(track, knob);
                     self.send(Command::SetKnob { track, knob, value });
                 }
             }
             Action::ToggleMute { track } => {
-                let on = !self.state.silencing.muted[track];
-                self.state.silencing.muted[track] = on;
+                let on = !self.state.project.silencing.muted[track];
+                self.state.project.silencing.muted[track] = on;
                 self.send(Command::SetMute { track, on });
             }
             Action::ToggleSolo { track } => {
-                let on = !self.state.silencing.soloed[track];
-                self.state.silencing.soloed[track] = on;
+                let on = !self.state.project.silencing.soloed[track];
+                self.state.project.silencing.soloed[track] = on;
                 self.send(Command::SetSolo { track, on });
             }
+            Action::BeginEdit => self.history.begin(&self.state.project),
+            Action::EndEdit => self.history.end(&self.state.project),
+            Action::Undo => {
+                if let Some(project) = self.history.undo(&self.state.project) {
+                    self.set_project(project);
+                }
+            }
+            Action::Redo => {
+                if let Some(project) = self.history.redo(&self.state.project) {
+                    self.set_project(project);
+                }
+            }
         }
+        self.history.follow(&self.state.project);
+    }
+
+    /// Makes the project as it is now the furthest that undo goes back, as
+    /// when it has just been opened or created.
+    pub fn clear_history(&mut self) {
+        self.history.clear(&self.state.project);
     }
 
     /// Takes in what the renderer has reported. `heard` is the frame now
@@ -207,8 +229,54 @@ impl Controller {
         std::mem::take(&mut self.hits)
     }
 
+    /// Changes to another project, telling the renderer only what differs.
+    /// Playback goes on.
+    fn set_project(&mut self, project: Project) {
+        let old = std::mem::replace(&mut self.state.project, project.clone());
+        // Taken apart so that a new field can't be forgotten here.
+        let Project {
+            tempo,
+            swing,
+            pattern,
+            kit,
+            silencing,
+        } = project;
+        if tempo != old.tempo {
+            self.send(Command::SetTempo(tempo));
+        }
+        if swing != old.swing {
+            self.send(Command::SetSwing(swing));
+        }
+        for track in 0..TRACKS {
+            let (to, from) = (&pattern.tracks[track], &old.pattern.tracks[track]);
+            for (step, to) in to.steps.into_iter().enumerate() {
+                if to != from.steps[step] {
+                    self.send(Command::SetStep { track, step, to });
+                }
+            }
+            if to.length != from.length {
+                let length = to.length;
+                self.send(Command::SetTrackLength { track, length });
+            }
+            for &knob in Knob::of(track) {
+                let value = kit.get(track, knob);
+                if value != old.kit.get(track, knob) {
+                    self.send(Command::SetKnob { track, knob, value });
+                }
+            }
+            let on = silencing.muted[track];
+            if on != old.silencing.muted[track] {
+                self.send(Command::SetMute { track, on });
+            }
+            let on = silencing.soloed[track];
+            if on != old.silencing.soloed[track] {
+                self.send(Command::SetSolo { track, on });
+            }
+        }
+    }
+
     fn edit_step(&mut self, track: usize, step: usize, edit: impl FnOnce(&mut Step)) {
-        let to = &mut self.state.pattern.tracks[track].steps[step];
+        let to = &mut self.state.project.pattern.tracks[track].steps[step];
         edit(to);
         let to = *to;
         self.send(Command::SetStep { track, step, to });

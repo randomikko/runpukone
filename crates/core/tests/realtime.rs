@@ -60,6 +60,15 @@ fn rendering_neither_allocates_nor_frees_memory() {
                 track: i % 8,
                 length: 1 + i % 16,
             });
+        rig.act(Undo).act(Undo).act(Redo);
+        // Now and then a long way back and forth, which fills the queue.
+        if i % 100 == 99 {
+            for action in [Undo, Redo] {
+                for _ in 0..500 {
+                    rig.act(action);
+                }
+            }
+        }
         let before = COUNT.get();
         rig.renderer.render(&mut left, &mut right);
         count += COUNT.get() - before;

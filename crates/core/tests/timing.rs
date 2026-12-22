@@ -113,7 +113,10 @@ fn tempo_stays_between_40_and_240_bpm() {
             .act(Play)
             .render(18_001);
         assert_eq!(rig.hits[1].frame, step_frames);
-        assert_eq!(rig.controller.state().tempo, asked.clamp(40.0, 240.0));
+        assert_eq!(
+            rig.controller.state().project.tempo,
+            asked.clamp(40.0, 240.0)
+        );
     }
 }
 

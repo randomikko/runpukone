@@ -1,7 +1,7 @@
 //! Draws the core's state and turns clicks and keys into actions.
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CursorIcon, DragValue, FontId, Key, Rect, Response, RichText,
+    self, Align, Align2, Color32, CursorIcon, DragValue, FontId, Id, Key, Rect, Response, RichText,
     Role, Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 use runpukone_core::{
@@ -56,6 +56,10 @@ pub struct App {
     /// The track whose knobs are shown.
     selected: usize,
     pressed: Option<PressedStep>,
+    /// The number field that was being typed into in the last frame.
+    typing: Option<Id>,
+    /// Whether an undo step is being made.
+    editing: bool,
 }
 
 /// A step that the mouse button is being held down on.
@@ -68,6 +72,8 @@ struct PressedStep {
     y: f32,
     /// Whether the pointer has moved far enough to set the velocity.
     dragged: bool,
+    /// Whether the rest of the press does nothing: see [`App::let_go`].
+    over: bool,
 }
 
 impl App {
@@ -85,6 +91,57 @@ impl App {
             output,
             selected: 0,
             pressed: None,
+            typing: None,
+            editing: false,
+        }
+    }
+
+    /// Everything done in one frame is one undo step, and [`Self::end_edit`]
+    /// lets it go on for longer. Asking in every frame what is held down, and
+    /// not waiting for a drag to report its end, means that no end is missed.
+    fn begin_edit(&mut self, ui: &Ui) {
+        let pressed = ui.input(|input| input.pointer.primary_pressed());
+        if pressed {
+            // Normally gone already, unless its release was never reported.
+            self.pressed = None;
+        }
+        if pressed || !self.editing {
+            self.controller.apply(Action::BeginEdit);
+            self.editing = true;
+        }
+    }
+
+    /// Ends the undo step, unless a mouse button or an arrow key, which moves a
+    /// slider, is held down, or a number is being typed.
+    fn end_edit(&mut self, ui: &Ui) {
+        const ARROWS: [Key; 4] = [
+            Key::ArrowUp,
+            Key::ArrowDown,
+            Key::ArrowLeft,
+            Key::ArrowRight,
+        ];
+        let typing = ui
+            .ctx()
+            .text_edit_focused()
+            .then(|| ui.memory(|memory| memory.focused()))
+            .flatten();
+        let same_field = typing.is_some() && (self.typing.is_none() || self.typing == typing);
+        self.typing = typing;
+        let held = ui.input(|input| {
+            input.pointer.any_down() || ARROWS.iter().any(|&arrow| input.key_down(arrow))
+        });
+        if !same_field && !held {
+            self.controller.apply(Action::EndEdit);
+            self.editing = false;
+        }
+    }
+
+    /// Ends any drag, though the mouse button may still be down.
+    fn let_go(&mut self, ui: &Ui) {
+        ui.ctx().stop_dragging();
+        if let Some(press) = &mut self.pressed {
+            press.dragged = false;
+            press.over = true;
         }
     }
 
@@ -115,7 +172,7 @@ impl App {
                 self.toggle_play();
             }
             ui.add_space(16.0);
-            let mut tempo = self.controller.state().tempo;
+            let mut tempo = self.controller.state().project.tempo;
             let slider = egui::Slider::new(&mut tempo, TEMPO_RANGE)
                 .text("Tempo")
                 .suffix(" BPM")
@@ -124,7 +181,7 @@ impl App {
                 self.controller.apply(Action::SetTempo(tempo));
             }
             ui.add_space(16.0);
-            let mut swing = self.controller.state().swing;
+            let mut swing = self.controller.state().project.swing;
             let slider = egui::Slider::new(&mut swing, SWING_RANGE)
                 .text("Swing")
                 .suffix("%")
@@ -159,7 +216,7 @@ impl App {
                 ui.set_min_width(KEY_WIDTH);
                 ui.colored_label(TEXT_DIM, key.name());
             });
-            let silencing = self.controller.state().silencing;
+            let silencing = self.controller.state().project.silencing;
             let selected = track == self.selected;
             let (rect, response) =
                 ui.allocate_exact_size(vec2(NAME_WIDTH, STEP_HEIGHT), Sense::click());
@@ -193,7 +250,7 @@ impl App {
                     ui.allocate_exact_size(vec2(width, STEP_HEIGHT), Sense::click_and_drag());
                 self.edit_step(ui, &response, track, step);
                 let state = self.controller.state();
-                let Step { on, velocity } = state.pattern.tracks[track].steps[step];
+                let Step { on, velocity } = state.project.pattern.tracks[track].steps[step];
                 let dragged = self
                     .pressed
                     .as_ref()
@@ -206,7 +263,7 @@ impl App {
                     on,
                     velocity,
                     alternate: step / 4 % 2 == 1,
-                    active: step < state.pattern.tracks[track].length,
+                    active: step < state.project.pattern.tracks[track].length,
                     playing: state.playheads.is_some_and(|at| at[track] == step),
                     show_velocity: dragged,
                 };
@@ -215,7 +272,7 @@ impl App {
                     response.on_hover_cursor(CursorIcon::ResizeVertical);
                 }
             }
-            let mut length = self.controller.state().pattern.tracks[track].length;
+            let mut length = self.controller.state().project.pattern.tracks[track].length;
             let value = DragValue::new(&mut length).range(1..=STEPS).speed(0.1);
             let response = ui
                 .add_sized([LENGTH_WIDTH, 24.0], value)
@@ -245,7 +302,7 @@ impl App {
                     PLAYHEAD,
                 );
                 for &knob in Knob::of(track) {
-                    let value = self.controller.state().kit.get(track, knob);
+                    let value = self.controller.state().project.kit.get(track, knob);
                     if let Some(value) = turn_knob(ui, name, knob, value) {
                         self.controller
                             .apply(Action::SetKnob { track, knob, value });
@@ -272,7 +329,7 @@ impl App {
             && let Some(pointer) = pointer
         {
             self.selected = track;
-            let before = self.controller.state().pattern.tracks[track].steps[step];
+            let before = self.controller.state().project.pattern.tracks[track].steps[step];
             if !before.on {
                 self.controller.apply(Action::ToggleStep { track, step });
             }
@@ -282,6 +339,7 @@ impl App {
                 before,
                 y: pointer.y,
                 dragged: false,
+                over: false,
             });
         }
         let Some(press) = &mut self.pressed else {
@@ -295,14 +353,20 @@ impl App {
         if (press.track, press.step) != (track, step) {
             return;
         }
-        if down {
+        if press.over {
+            if !down {
+                self.pressed = None;
+            }
+        } else if down {
             let up = pointer.map_or(0.0, |pointer| press.y - pointer.y);
             press.dragged |= up.abs() > SLACK;
             if press.dragged {
                 let (min, max) = (*VELOCITY_RANGE.start(), *VELOCITY_RANGE.end());
                 let velocity = f32::from(press.before.velocity) + up * VELOCITY_PER_POINT;
                 let velocity = velocity.round().clamp(min.into(), max.into()) as u8;
-                if velocity != self.controller.state().pattern.tracks[track].steps[step].velocity {
+                if velocity
+                    != self.controller.state().project.pattern.tracks[track].steps[step].velocity
+                {
                     self.controller.apply(Action::SetVelocity {
                         track,
                         step,
@@ -323,6 +387,10 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.follow_playback();
+        self.begin_edit(ui);
+        // Taken out before the widgets are drawn, but applied after they have
+        // handled what came before.
+        let undo_keys = undo_keys_pressed(ui);
         if space_pressed(ui) {
             self.toggle_play();
         }
@@ -353,6 +421,20 @@ impl eframe::App for App {
                 ui.add_space(16.0);
                 self.knobs(ui);
             });
+        let lost_focus = |input: &egui::InputState| {
+            let mut events = input.events.iter();
+            events.any(|event| *event == egui::Event::WindowFocused(false))
+        };
+        if !undo_keys.is_empty() || ui.input(lost_focus) {
+            // Or the next movement would bring the undone change back. And if
+            // the window loses focus, the release may never be reported.
+            self.let_go(ui);
+            ui.ctx().request_repaint();
+        }
+        for action in undo_keys {
+            self.controller.apply(action);
+        }
+        self.end_edit(ui);
         if self.controller.state().playing {
             ui.ctx().request_repaint();
         }
@@ -546,6 +628,31 @@ fn space_pressed(ui: &Ui) -> bool {
             _ => true,
         });
         fresh
+    })
+}
+
+/// Takes Cmd+Z and Shift+Cmd+Z away from egui, whose number fields would
+/// otherwise undo their text by themselves. Holding the keys down repeats.
+fn undo_keys_pressed(ui: &Ui) -> Vec<Action> {
+    ui.input_mut(|input| {
+        let mut actions = Vec::new();
+        input.events.retain(|event| match event {
+            egui::Event::Key {
+                key: Key::Z,
+                pressed: true,
+                modifiers,
+                ..
+            } if modifiers.command && !modifiers.alt => {
+                actions.push(if modifiers.shift {
+                    Action::Redo
+                } else {
+                    Action::Undo
+                });
+                false
+            }
+            _ => true,
+        });
+        actions
     })
 }
 
