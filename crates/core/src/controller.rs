@@ -5,6 +5,7 @@ use std::path::Path;
 use rtrb::{Consumer, Producer};
 
 use crate::demo;
+use crate::effects::{Delay, Effects, Reverb, Sends};
 use crate::history::History;
 use crate::kit::Knob;
 use crate::messages::{Command, Hit, Report};
@@ -54,6 +55,14 @@ pub enum Action {
     ToggleSolo {
         track: usize,
     },
+    /// Sets how much of a track goes to the reverb and the delay. In this and
+    /// the other effects settings, each number is kept within its range.
+    SetSends {
+        track: usize,
+        sends: Sends,
+    },
+    SetReverb(Reverb),
+    SetDelay(Delay),
     /// Starts an edit made of several actions, such as a drag. Undo treats
     /// everything up to [`Action::EndEdit`] as one edit. Edits don't nest:
     /// beginning another one ends this one.
@@ -183,6 +192,24 @@ impl Controller {
                 self.state.project.silencing.soloed[track] = on;
                 self.send(Command::SetSolo { track, on });
             }
+            Action::SetSends { track, sends } => {
+                if let Some(sends) = sends.within_range() {
+                    self.state.project.effects.sends[track] = sends;
+                    self.send(Command::SetSends { track, sends });
+                }
+            }
+            Action::SetReverb(reverb) => {
+                if let Some(reverb) = reverb.within_range() {
+                    self.state.project.effects.reverb = reverb;
+                    self.send(Command::SetReverb(reverb));
+                }
+            }
+            Action::SetDelay(delay) => {
+                if let Some(delay) = delay.within_range() {
+                    self.state.project.effects.delay = delay;
+                    self.send(Command::SetDelay(delay));
+                }
+            }
             Action::BeginEdit => self.history.begin(&self.state.project),
             Action::EndEdit => self.history.end(&self.state.project),
             Action::Undo => {
@@ -277,12 +304,24 @@ impl Controller {
             pattern,
             kit,
             silencing,
+            effects,
         } = project;
+        let Effects {
+            sends,
+            reverb,
+            delay,
+        } = effects;
         if tempo != old.tempo {
             self.send(Command::SetTempo(tempo));
         }
         if swing != old.swing {
             self.send(Command::SetSwing(swing));
+        }
+        if reverb != old.effects.reverb {
+            self.send(Command::SetReverb(reverb));
+        }
+        if delay != old.effects.delay {
+            self.send(Command::SetDelay(delay));
         }
         for track in 0..TRACKS {
             let (to, from) = (&pattern.tracks[track], &old.pattern.tracks[track]);
@@ -308,6 +347,10 @@ impl Controller {
             let on = silencing.soloed[track];
             if on != old.silencing.soloed[track] {
                 self.send(Command::SetSolo { track, on });
+            }
+            let sends = sends[track];
+            if sends != old.effects.sends[track] {
+                self.send(Command::SetSends { track, sends });
             }
         }
     }

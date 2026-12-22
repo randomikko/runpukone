@@ -48,6 +48,10 @@ impl Sequencer {
         self.keep_position(now, |sequencer| sequencer.tempo = bpm);
     }
 
+    pub fn tempo(&self) -> f64 {
+        self.tempo
+    }
+
     /// Changes swing, starting from the next step that swing doesn't move.
     pub fn set_swing(&mut self, percent: f64) {
         self.swing = percent;

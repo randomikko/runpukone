@@ -1,6 +1,6 @@
 //! Turns a project into a file and back.
 //!
-//! The file is JSON. The pattern and silencing types are stored as they are, so
+//! The file is JSON. The pattern, silencing and effects types are stored as they are, so
 //! renaming a field in them changes the format.
 
 use std::collections::BTreeMap;
@@ -14,6 +14,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::effects::{EFFECT_RANGE, Effects, FEEDBACK_RANGE};
 use crate::kit::{Kit, Knob};
 use crate::mixer::Silencing;
 use crate::pattern::Pattern;
@@ -30,6 +31,8 @@ struct File {
     /// The knobs of each track's voice, by name.
     kit: [BTreeMap<String, f64>; TRACKS],
     silencing: Silencing,
+    #[serde(default)]
+    effects: Effects,
     patterns: [Pattern; 1],
 }
 
@@ -85,6 +88,7 @@ impl Project {
                     .collect()
             }),
             silencing: self.silencing,
+            effects: self.effects,
             patterns: [self.pattern],
         };
         serde_json::to_vec_pretty(&file).expect("a project is always valid JSON")
@@ -110,6 +114,19 @@ impl Project {
                 check("velocity", step.velocity, VELOCITY_RANGE)?;
             }
         }
+        let Effects {
+            sends,
+            reverb,
+            delay,
+        } = &file.effects;
+        for sends in sends {
+            check("reverb send", sends.reverb, EFFECT_RANGE)?;
+            check("delay send", sends.delay, EFFECT_RANGE)?;
+        }
+        check("reverb decay", reverb.decay, EFFECT_RANGE)?;
+        check("reverb tone", reverb.tone, EFFECT_RANGE)?;
+        check("delay feedback", delay.feedback, FEEDBACK_RANGE)?;
+        check("delay tone", delay.tone, EFFECT_RANGE)?;
         let mut kit = Kit::default();
         for (track, knobs) in file.kit.iter().enumerate() {
             for (knob_name, &value) in knobs {
@@ -129,6 +146,7 @@ impl Project {
             pattern,
             kit,
             silencing: file.silencing,
+            effects: file.effects,
         })
     }
 

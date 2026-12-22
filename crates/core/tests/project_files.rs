@@ -3,7 +3,7 @@
 mod common;
 use common::{KICK, Rig, SNARE};
 use runpukone_core::Action::*;
-use runpukone_core::Knob;
+use runpukone_core::{Delay, Knob, NoteLength, Reverb, Sends};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -40,7 +40,21 @@ fn change_everything(rig: &mut Rig) {
             let value = low + (high - low) * (1 + track + i) as f64 / 15.0;
             rig.act(SetKnob { track, knob, value });
         }
+        let sends = Sends {
+            reverb: 100.0 / (track + 3) as f64,
+            delay: 200.0 / (track + 3) as f64,
+        };
+        rig.act(SetSends { track, sends });
     }
+    rig.act(SetReverb(Reverb {
+        decay: 100.0 / 3.0,
+        tone: 200.0 / 3.0,
+    }))
+    .act(SetDelay(Delay {
+        time: NoteLength::EighthTriplet,
+        feedback: 100.0 / 3.0,
+        tone: 200.0 / 3.0,
+    }));
     rig.act(ToggleMute { track: 2 })
         .act(ToggleMute { track: 5 })
         .act(ToggleSolo { track: 0 })
@@ -114,6 +128,13 @@ fn a_file_with_a_value_out_of_range_is_refused() {
         ("/swing", json!(76)),
         ("/kit/0/drive", json!(-1)),
         ("/kit/7/tune", json!(12.5)),
+        ("/effects/sends/0/reverb", json!(-1)),
+        ("/effects/sends/7/delay", json!(101)),
+        ("/effects/reverb/decay", json!(101)),
+        ("/effects/reverb/tone", json!(-1)),
+        ("/effects/delay/time", json!("whole")),
+        ("/effects/delay/feedback", json!(91)),
+        ("/effects/delay/tone", json!(1e300)),
         ("/patterns/0/tracks/3/length", json!(0)),
         ("/patterns/0/tracks/3/length", json!(17)),
         ("/patterns/0/tracks/3/steps/5/velocity", json!(0)),
@@ -130,6 +151,20 @@ fn a_file_with_a_value_out_of_range_is_refused() {
         let message = refused(&altered(|json| *json.pointer_mut(place).unwrap() = value));
         assert!(message.contains("damaged"), "{place}: {message}");
     }
+}
+
+#[test]
+fn a_file_from_before_there_were_effects_opens_without_any() {
+    let (_folder, path) = new_file();
+    let old = altered(|json| {
+        json.as_object_mut().unwrap().remove("effects").unwrap();
+    });
+    fs::write(&path, old).unwrap();
+    let mut rig = Rig::new(48_000.0);
+    change_everything(&mut rig);
+    rig.controller.open(&path).unwrap();
+    let fresh = Rig::new(48_000.0);
+    assert_eq!(rig.controller.state(), fresh.controller.state());
 }
 
 #[test]
@@ -251,6 +286,21 @@ fn changes_are_unsaved_until_they_are_saved_or_taken_back() {
         },
         ToggleMute { track: 1 },
         ToggleSolo { track: 1 },
+        SetSends {
+            track: 1,
+            sends: Sends {
+                reverb: 9.0,
+                delay: 0.0,
+            },
+        },
+        SetReverb(Reverb {
+            decay: 9.0,
+            ..Reverb::default()
+        }),
+        SetDelay(Delay {
+            time: NoteLength::Half,
+            ..Delay::default()
+        }),
     ] {
         rig.act(edit);
         assert!(rig.controller.has_unsaved_changes(), "{edit:?}");

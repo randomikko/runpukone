@@ -1,12 +1,14 @@
 use rtrb::{Consumer, Producer};
 
+use crate::effects::Effects;
 use crate::kit::Kit;
 use crate::messages::{Command, Hit, Report};
 use crate::mixer::{Mixer, Silencing};
 use crate::pattern::Step;
+use crate::send_effects::SendEffects;
 use crate::sequencer::Sequencer;
 use crate::voices::Voices;
-use crate::{CLOSED_HAT, DEFAULT_VELOCITY, OPEN_HAT};
+use crate::{CLOSED_HAT, DEFAULT_TEMPO, DEFAULT_VELOCITY, OPEN_HAT, TRACKS};
 
 /// The audio callback's half of the core. Nothing here may allocate, lock or
 /// touch files.
@@ -17,8 +19,10 @@ pub struct Renderer {
     sequencer: Sequencer,
     kit: Kit,
     silencing: Silencing,
+    effects: Effects,
     voices: Voices,
     mixer: Mixer,
+    send_effects: SendEffects,
     frame: u64,
     run: u64,
 }
@@ -29,6 +33,7 @@ impl Renderer {
         commands: Consumer<Command>,
         reports: Producer<Report>,
     ) -> Self {
+        let effects = Effects::default();
         Self {
             sample_rate,
             commands,
@@ -36,8 +41,10 @@ impl Renderer {
             sequencer: Sequencer::new(sample_rate),
             kit: Kit::default(),
             silencing: Silencing::default(),
+            effects,
             voices: Voices::new(sample_rate, &Kit::default()),
             mixer: Mixer::new(sample_rate, &Kit::default(), &Silencing::default()),
+            send_effects: SendEffects::new(sample_rate, &effects, DEFAULT_TEMPO),
             frame: 0,
             run: 0,
         }
@@ -54,6 +61,7 @@ impl Renderer {
         self.sequencer.set_sample_rate(sample_rate, self.frame);
         self.voices = Voices::new(sample_rate, &self.kit);
         self.mixer = Mixer::new(sample_rate, &self.kit, &self.silencing);
+        self.send_effects = SendEffects::new(sample_rate, &self.effects, self.sequencer.tempo());
     }
 
     /// Fills both channels with the next frames of audio.
@@ -68,10 +76,17 @@ impl Renderer {
                 self.start_step();
             }
             let tracks = self.mixer.next_frame(self.voices.next_samples());
-            *left = tracks.iter().map(|track| track[0]).sum();
-            *right = tracks.iter().map(|track| track[1]).sum();
+            let returned = self.send_effects.next_frame(&tracks);
+            *left = tracks.iter().map(|track| track[0]).sum::<f64>() + returned[0];
+            *right = tracks.iter().map(|track| track[1]).sum::<f64>() + returned[1];
             self.frame += 1;
         }
+    }
+
+    /// Whether a voice or an effect still sounds. If not, the output stays
+    /// silent until the next hit.
+    pub fn is_ringing(&self) -> bool {
+        (0..TRACKS).any(|track| self.voices.is_ringing(track)) || self.send_effects.is_ringing()
     }
 
     fn take_commands(&mut self) {
@@ -82,7 +97,10 @@ impl Renderer {
                     self.sequencer.play(self.frame);
                 }
                 Command::Stop => self.sequencer.stop(),
-                Command::SetTempo(bpm) => self.sequencer.set_tempo(bpm, self.frame),
+                Command::SetTempo(bpm) => {
+                    self.sequencer.set_tempo(bpm, self.frame);
+                    self.send_effects.set_delay(&self.effects.delay, bpm);
+                }
                 Command::SetSwing(percent) => self.sequencer.set_swing(percent),
                 Command::SetStep { track, step, to } => self.sequencer.set_step(track, step, to),
                 Command::SetTrackLength { track, length } => {
@@ -101,6 +119,19 @@ impl Renderer {
                 Command::SetSolo { track, on } => {
                     self.silencing.soloed[track] = on;
                     self.update_mixer();
+                }
+                Command::SetSends { track, sends } => {
+                    self.effects.sends[track] = sends;
+                    let ringing = self.voices.is_ringing(track);
+                    self.send_effects.set_sends(track, &sends, ringing);
+                }
+                Command::SetReverb(reverb) => {
+                    self.effects.reverb = reverb;
+                    self.send_effects.set_reverb(&reverb);
+                }
+                Command::SetDelay(delay) => {
+                    self.effects.delay = delay;
+                    self.send_effects.set_delay(&delay, self.sequencer.tempo());
                 }
             }
         }

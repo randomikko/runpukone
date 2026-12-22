@@ -3,7 +3,7 @@
 mod common;
 use common::Rig;
 use runpukone_core::Action::*;
-use runpukone_core::Knob;
+use runpukone_core::{Delay, Knob, NoteLength, Reverb, Sends};
 
 #[test]
 fn the_beat_carries_on_in_tempo_from_the_middle_of_a_step() {
@@ -108,6 +108,54 @@ fn knobs_mutes_and_solos_survive_a_move() {
         let silent = native.left.iter().all(|&s| s == 0.0);
         assert_eq!(silent, track == 1 || track == 2, "track {track}");
     }
+}
+
+#[test]
+fn effects_settings_survive_a_move() {
+    // At 90 BPM, so that the tempo has to survive as well.
+    let set_up = |rig: &mut Rig| {
+        rig.act(SetTempo(90.0));
+        for track in 0..8 {
+            let sends = Sends {
+                reverb: 10.0 * track as f64,
+                delay: 80.0 - 10.0 * track as f64,
+            };
+            rig.act(SetSends { track, sends });
+        }
+        rig.act(SetReverb(Reverb {
+            decay: 70.0,
+            tone: 30.0,
+        }))
+        .act(SetDelay(Delay {
+            time: NoteLength::Eighth,
+            feedback: 60.0,
+            tone: 70.0,
+        }));
+    };
+    let play_all = |rig: &mut Rig| {
+        for track in 0..8 {
+            rig.act(PlayVoice { track });
+        }
+        rig.render(100_000);
+    };
+    let mut moved = Rig::new(48_000.0);
+    set_up(&mut moved);
+    // What rings at the time of the move is cut off, the effects included.
+    play_all(&mut moved);
+    let before = moved.controller.state().clone();
+    moved.renderer.set_sample_rate(192_000.0);
+    moved.render(1000);
+    assert!(moved.left[100_000..].iter().all(|&s| s == 0.0));
+    play_all(&mut moved);
+    moved.renderer.set_sample_rate(44_100.0);
+    play_all(&mut moved);
+    assert_eq!(*moved.controller.state(), before);
+
+    let mut native = Rig::new(44_100.0);
+    set_up(&mut native);
+    play_all(&mut native);
+    assert!(moved.left[201_000..] == native.left[..]);
+    assert!(moved.right[201_000..] == native.right[..]);
 }
 
 #[test]

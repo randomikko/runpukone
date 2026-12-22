@@ -6,6 +6,7 @@
 
 mod controller;
 mod demo;
+mod effects;
 mod glide;
 mod history;
 mod kit;
@@ -15,10 +16,12 @@ mod pattern;
 mod project;
 mod project_file;
 mod renderer;
+mod send_effects;
 mod sequencer;
 mod voices;
 
 pub use controller::{Action, Controller, State};
+pub use effects::{Delay, EFFECT_RANGE, Effects, FEEDBACK_RANGE, NoteLength, Reverb, Sends};
 pub use kit::{Kit, Knob};
 pub use messages::Hit;
 pub use mixer::Silencing;

@@ -3,7 +3,7 @@
 mod common;
 use common::Rig;
 use runpukone_core::Action::*;
-use runpukone_core::Knob;
+use runpukone_core::{Delay, Knob, NoteLength, Reverb, Sends};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -50,6 +50,23 @@ fn rendering_neither_allocates_nor_frees_memory() {
             rig.act(ToggleMute { track: i / 5 % 8 });
             rig.act(ToggleSolo { track: i / 7 % 8 });
         }
+        let percent = (i % 11) as f64 * 10.0;
+        rig.act(SetSends {
+            track: i % 8,
+            sends: Sends {
+                reverb: percent,
+                delay: 100.0 - percent,
+            },
+        })
+        .act(SetReverb(Reverb {
+            decay: percent,
+            tone: 100.0 - percent,
+        }))
+        .act(SetDelay(Delay {
+            time: NoteLength::ALL[i / 3 % 8],
+            feedback: percent,
+            tone: percent,
+        }));
         rig.act(SetSwing(50.0 + (i % 26) as f64))
             .act(SetVelocity {
                 track: i % 8,

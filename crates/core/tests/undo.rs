@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use runpukone_core::Action::{self, *};
-use runpukone_core::{Knob, Project};
+use runpukone_core::{Delay, Knob, NoteLength, Project, Reverb, Sends};
 
 /// One of each kind of edit. Each can be heard in the beat of [`with_beat`].
 fn edits() -> Vec<Action> {
@@ -29,6 +29,19 @@ fn edits() -> Vec<Action> {
         SetSwing(66.0),
         ToggleMute { track: KICK },
         ToggleSolo { track: SNARE },
+        SetSends {
+            track: KICK,
+            sends: SENDS,
+        },
+        SetReverb(Reverb {
+            decay: 90.0,
+            tone: 20.0,
+        }),
+        SetDelay(Delay {
+            time: NoteLength::Eighth,
+            feedback: 70.0,
+            tone: 20.0,
+        }),
     ];
     for track in 0..8 {
         for &knob in Knob::of(track) {
@@ -39,13 +52,22 @@ fn edits() -> Vec<Action> {
     edits
 }
 
-/// Every voice can be heard. The open hi-hat has a step to itself, because the
+const SENDS: Sends = Sends {
+    reverb: 80.0,
+    delay: 60.0,
+};
+
+/// Every voice can be heard, and both effects. The open hi-hat has a step to itself, because the
 /// closed one would replace it.
 fn with_beat() -> Rig {
     let mut rig = Rig::new(48_000.0);
     for track in 0..8 {
         rig.track_steps(track, if track == OPEN_HAT { &[2] } else { &[0, 1] });
     }
+    rig.act(SetSends {
+        track: SNARE,
+        sends: SENDS,
+    });
     rig
 }
 

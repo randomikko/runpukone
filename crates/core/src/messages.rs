@@ -1,4 +1,5 @@
 use crate::TRACKS;
+use crate::effects::{Delay, Reverb, Sends};
 use crate::kit::Knob;
 use crate::pattern::Step;
 
@@ -37,6 +38,12 @@ pub(crate) enum Command {
         track: usize,
         on: bool,
     },
+    SetSends {
+        track: usize,
+        sends: Sends,
+    },
+    SetReverb(Reverb),
+    SetDelay(Delay),
 }
 
 /// What the renderer tells the controller.
