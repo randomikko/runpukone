@@ -565,9 +565,11 @@ fn a_full_project_opened_during_playback_takes_over_all_at_once_and_in_full() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("full");
     let full = save_full_project(&path);
-    // The queue to the renderer, which holds 1024 commands, is filled to
-    // different degrees first, so that all, some or none of the project fits.
-    for waiting in [0, 900, 950, 980, 1000, 1010, 1020, 1023, 1024, 1100] {
+    // The queue to the renderer is filled further and further first, by less at
+    // a time than what the project takes, until the project no longer fits, and
+    // then a few times more, until nothing does.
+    let mut waits = 0;
+    for waiting in (0..).step_by(20) {
         let mut rig = Rig::with_block(48_000.0, 500);
         rig.act(ChoosePattern(6))
             .steps(&(0..16).collect::<Vec<_>>());
@@ -581,6 +583,7 @@ fn a_full_project_opened_during_playback_takes_over_all_at_once_and_in_full() {
         assert_eq!(patterns(&rig), (0, None));
         rig.render(7000);
         // Every step so far was wholly of the one project or of the other.
+        let mut had_to_wait = false;
         for step in 0..=6 {
             let hits = rig.hits.iter().filter(|hit| hit.frame == 6000 * step);
             let from_pattern = hits.filter(|hit| hit.step.is_some());
@@ -594,10 +597,15 @@ fn a_full_project_opened_during_playback_takes_over_all_at_once_and_in_full() {
                 _ => new,
             };
             assert!(expected, "{waiting} waiting, step {step}: {tracks:?}");
+            had_to_wait |= step == 5 && old;
         }
-        if waiting != 1000 {
-            continue;
+        waits += u32::from(had_to_wait);
+        match waits {
+            1 => {}
+            6 => return,
+            _ => continue,
         }
+        assert!(waiting > 0, "an empty queue has room for it");
 
         // From here on it plays like the same project opened in peace.
         let mut peaceful = Rig::with_block(48_000.0, 500);
