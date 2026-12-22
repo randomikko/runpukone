@@ -176,9 +176,13 @@ impl App {
         if space_pressed(ui) {
             self.toggle_play();
         }
-        for key in keys_pressed(ui) {
+        for (key, shift) in keys_pressed(ui) {
             if let Some(track) = VOICES.iter().position(|(_, voice_key)| *voice_key == key) {
-                self.controller.apply(Action::PlayVoice { track });
+                self.controller.apply(if shift {
+                    Action::PlayAccent { track }
+                } else {
+                    Action::PlayVoice { track }
+                });
             }
             // Digits may also be on their way to a number being typed.
             if let Some(track) = SELECT_KEYS.iter().position(|select_key| *select_key == key)
@@ -210,6 +214,7 @@ impl App {
             {
                 self.toggle_play();
             }
+            self.record_button(ui);
             ui.add_space(16.0);
             let mut tempo = self.controller.state().project.tempo;
             let slider = egui::Slider::new(&mut tempo, TEMPO_RANGE)
@@ -240,6 +245,30 @@ impl App {
                 ui.add(egui::Label::new(problem).truncate());
             }
         });
+    }
+
+    /// Lit up while recording is on.
+    fn record_button(&mut self, ui: &mut Ui) {
+        let on = self.controller.state().recording;
+        let (rect, response) = ui.allocate_exact_size(vec2(88.0, 28.0), Sense::click());
+        if response.clicked() {
+            self.controller.apply(Action::ToggleRecording);
+        }
+        response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, "Record"));
+        let (fill, dot, text) = match on {
+            true => (ACCENT, PANEL, PANEL),
+            false => (STEP_OFF, ACCENT, TEXT),
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, 4.0, fill);
+        painter.circle_filled(rect.left_center() + vec2(16.0, 0.0), 5.0, dot);
+        painter.text(
+            rect.left_center() + vec2(28.0, 0.0),
+            Align2::LEFT_CENTER,
+            "Record",
+            FontId::proportional(14.0),
+            text,
+        );
     }
 
     fn track(&mut self, ui: &mut Ui, track: usize) {
@@ -777,9 +806,9 @@ fn undo_keys_pressed(ui: &Ui) -> Vec<Action> {
     })
 }
 
-/// The keys that have just gone down. Holding a key counts once, and shortcuts
+/// The keys that have just gone down, and whether Shift was held. Holding a key counts once, and shortcuts
 /// such as Cmd+S don't count.
-fn keys_pressed(ui: &Ui) -> Vec<Key> {
+fn keys_pressed(ui: &Ui) -> Vec<(Key, bool)> {
     ui.input(|input| {
         let pressed = |event: &egui::Event| match event {
             egui::Event::Key {
@@ -788,7 +817,9 @@ fn keys_pressed(ui: &Ui) -> Vec<Key> {
                 repeat: false,
                 modifiers,
                 ..
-            } if !(modifiers.command || modifiers.ctrl || modifiers.alt) => Some(*key),
+            } if !(modifiers.command || modifiers.ctrl || modifiers.alt) => {
+                Some((*key, modifiers.shift))
+            }
             _ => None,
         };
         input.events.iter().filter_map(pressed).collect()

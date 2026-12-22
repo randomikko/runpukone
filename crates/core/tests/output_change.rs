@@ -222,3 +222,35 @@ fn a_loud_beat_stays_below_the_ceiling_through_a_move() {
         assert!(rig.left.iter().all(|s| s.abs() <= LIMITER_CEILING));
     }
 }
+
+#[test]
+fn recording_carries_on_across_a_move() {
+    // Step 2 starts on frame 6000 at 48 kHz. At the move 1000 frames before it
+    // are left, which become 2000, so it starts on 7000 instead, and step 3 on
+    // 19 000. The hit before the move snaps forward to step 2.
+    let mut rig = Rig::with_block(48_000.0, 100);
+    rig.act(ToggleRecording).act(Play).render(5000);
+    rig.act(PlayVoice { track: 1 });
+    rig.renderer.set_sample_rate(96_000.0);
+    rig.render(7900);
+    assert!(rig.controller.state().recording);
+    // Now 5900 after step 2, and then 6100 after it.
+    rig.act(PlayVoice { track: 2 }).render(200);
+    rig.act(PlayVoice { track: 5 }).render(200_000);
+    let steps_on = |track: usize| {
+        let steps = rig.controller.state().project.pattern.tracks[track].steps;
+        (0..16).filter(|&s| steps[s].on).collect::<Vec<_>>()
+    };
+    assert_eq!([steps_on(1), steps_on(2), steps_on(5)], [[1], [1], [2]]);
+    let hits: Vec<_> = rig.hits.iter().map(|h| (h.frame, h.track)).collect();
+    let expected = [
+        (5000, 1),
+        (12_900, 2),
+        (13_100, 5),
+        // The next pass, 192 000 frames later.
+        (199_000, 1),
+        (199_000, 2),
+        (211_000, 5),
+    ];
+    assert_eq!(hits, expected);
+}

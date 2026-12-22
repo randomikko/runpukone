@@ -8,7 +8,7 @@ use crate::mixer::{Mixer, Silencing};
 use crate::pattern::Step;
 use crate::sequencer::Sequencer;
 use crate::voices::Voices;
-use crate::{CLOSED_HAT, DEFAULT_VELOCITY, OPEN_HAT};
+use crate::{CLOSED_HAT, OPEN_HAT};
 
 /// The audio callback's half of the core. Nothing here may allocate, lock or
 /// touch files.
@@ -25,6 +25,8 @@ pub struct Renderer {
     master: Master,
     frame: u64,
     run: u64,
+    /// When the controller believes that the next step will start.
+    reported_next: Option<u64>,
 }
 
 impl Renderer {
@@ -46,6 +48,7 @@ impl Renderer {
             master: Master::new(sample_rate, &Effects::default()),
             frame: 0,
             run: 0,
+            reported_next: None,
         }
     }
 
@@ -66,12 +69,9 @@ impl Renderer {
     /// Fills both channels with the next frames of audio.
     pub fn render(&mut self, left: &mut [f64], right: &mut [f64]) {
         self.take_commands();
+        self.report_next_step();
         for (left, right) in left.iter_mut().zip(right) {
-            while self
-                .sequencer
-                .next_step_frame()
-                .is_some_and(|start| start <= self.frame)
-            {
+            while self.sequencer.is_playing() && self.sequencer.next_step_frame() <= self.frame {
                 self.start_step();
             }
             let tracks = self.mixer.next_frame(self.voices.next_samples());
@@ -99,7 +99,16 @@ impl Renderer {
                     self.effects.drive = drive;
                     self.master.set(&self.effects);
                 }
-                Command::PlayVoice { track } => self.hit(track, None, DEFAULT_VELOCITY),
+                Command::PlayVoice {
+                    track,
+                    velocity,
+                    instead_of,
+                } => {
+                    if let Some(number) = instead_of {
+                        self.sequencer.skip(track, number);
+                    }
+                    self.hit(track, None, velocity);
+                }
                 Command::SetKnob { track, knob, value } => {
                     self.kit.set(track, knob, value);
                     self.voices.set_knobs(track, self.kit.voice(track));
@@ -117,6 +126,18 @@ impl Renderer {
         }
     }
 
+    /// Tells the controller if the next step has moved.
+    fn report_next_step(&mut self) {
+        let next_frame = self.sequencer.next_step_frame();
+        if self.sequencer.is_playing() && self.reported_next != Some(next_frame) {
+            let run = self.run;
+            let moved = Report::NextStepMoved { run, next_frame };
+            if self.reports.push(moved).is_ok() {
+                self.reported_next = Some(next_frame);
+            }
+        }
+    }
+
     fn update_mixer(&mut self) {
         self.mixer.set(&self.kit, &self.silencing, |track| {
             self.voices.is_ringing(track)
@@ -124,19 +145,25 @@ impl Renderer {
     }
 
     fn start_step(&mut self) {
+        let number = self.sequencer.next_step();
         let playheads = self.sequencer.advance();
+        let next_frame = self.sequencer.next_step_frame();
         // A full queue only means that the interface has stopped looking, so
         // reports that don't fit can be dropped.
         let _ = self.reports.push(Report::StepStarted {
             run: self.run,
+            number,
             frame: self.frame,
+            next_frame,
             playheads,
         });
+        self.reported_next = Some(next_frame);
         let hat_is_closed = self.sequencer.step(CLOSED_HAT, playheads[CLOSED_HAT]).on
             && self.silencing.is_audible(CLOSED_HAT);
         for (track, step) in playheads.into_iter().enumerate() {
             let Step { on, velocity } = self.sequencer.step(track, step);
-            if on && !(track == OPEN_HAT && hat_is_closed) {
+            let replaced = track == OPEN_HAT && hat_is_closed;
+            if on && !replaced && !self.sequencer.is_skipped(track, number) {
                 self.hit(track, Some(step), velocity);
             }
         }
