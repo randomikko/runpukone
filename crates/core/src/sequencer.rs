@@ -139,9 +139,17 @@ impl Sequencer {
         self.patterns[pattern].tracks[track].length = length;
     }
 
-    /// Makes a track silent on one step of this run. Does nothing if that step
-    /// has already started, or if another pattern is playing by then.
+    /// Makes a track silent on one step of this run, because a hit is being
+    /// recorded there. It is too late if that step has already started, and
+    /// nothing is left out if another pattern is playing by then.
     pub fn skip(&mut self, track: usize, step: RunStep) {
+        let on_track = self.step_on_track(track, step);
+        let is_off = !self.patterns[step.pattern].tracks[track].steps[on_track].on;
+        if is_off && (self.pattern, self.turns[track].step) == (step.pattern, on_track) {
+            // It is about to be turned on with a single hit. If it was turned off
+            // while it was playing, the rest of its old ratchet must not come back.
+            self.turns[track].hits = 0;
+        }
         if self.skipped[track].is_none_or(|latest| latest.number <= step.number) {
             self.skipped[track] = Some(step);
         }

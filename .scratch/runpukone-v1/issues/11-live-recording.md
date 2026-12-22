@@ -28,13 +28,14 @@ The Record button next to Play turns recording on and off, and is lit while it i
 - A take is everything done while recording and playing, and is one undo step. Other edits made during it, such as turning a knob, belong to it.
 - Cmd+Z during a take takes back all of the take so far, and recording goes on. What comes after is a new step.
 - Shift plus a voice key plays an accent of 127 with recording off too.
+- Recording onto a step that is off turns it on with 100% probability and a single hit, whatever it was set to when it was last on. Undo brings those settings back. Turning a step on with the mouse still keeps them. (Decided by the user after ticket 10.)
 - Opening or creating a project ends the take and turns recording off. The beat plays on.
 - The interface was checked by running it off-screen with simulated clicks and keys. The real window has not been looked at.
 
 For later tickets:
 
 - Patterns (09): `Controller::nearest_step` gives a step's number from the start of the run, and `record` turns it into the track's step with `number % length`. Once patterns restart their tracks, both the heard step and the coming one must know their pattern and where it started. A hit just before a switch belongs on step 1 of the coming pattern, and any other on the pattern being heard, whichever one is shown. Leaving out a step goes by the number in the run, so that needs no change if the numbers keep counting. A take carries on across a switch and stays one undo step, because history copies the whole project.
-- Probability and ratchet (10): recording changes only `on` and `velocity`, so other settings of the step are kept. A step left out through `Sequencer::is_skipped` must lose all its ratchet hits on that pass. It is asked when the step starts.
+- Probability and ratchet (10): recording onto a step that is on changes only `velocity`, so its other settings are kept. A step left out through `Sequencer::is_skipped` must lose all its ratchet hits on that pass. It is asked when the step starts.
 
 To check by hand, with `cargo run --release`:
 

@@ -9,7 +9,7 @@ use crate::{DEFAULT_VELOCITY, STEPS, TRACKS};
 pub struct Step {
     pub on: bool,
     /// From 1 to 127. This and the rest are kept while the step is off, for
-    /// when it is turned on again.
+    /// when it is turned on again. Recording onto it starts afresh.
     pub velocity: u8,
     /// How often the step plays when it comes up, from 0 to 100 percent.
     #[serde(default = "always")]
@@ -20,7 +20,7 @@ pub struct Step {
 }
 
 impl Step {
-    const NEW: Self = Self {
+    pub(crate) const NEW: Self = Self {
         on: false,
         velocity: DEFAULT_VELOCITY,
         probability: 100,

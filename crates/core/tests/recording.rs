@@ -610,11 +610,112 @@ fn recording_onto_a_step_that_is_on_keeps_its_probability() {
     assert_eq!(hits_on(&rig, SNARE), [(5000, None)]);
 }
 
+/// The snare's second step, off, with settings from when it was on.
+fn set_up_hidden_step(rig: &mut Rig) {
+    let (track, step) = (SNARE, 1);
+    rig.track_steps(track, &[step])
+        .act(SetVelocity {
+            track,
+            step,
+            velocity: 30,
+        })
+        .act(SetProbability {
+            track,
+            step,
+            probability: 0,
+        })
+        .act(SetRatchet {
+            track,
+            step,
+            ratchet: 4,
+        })
+        .track_steps(track, &[step]);
+}
+
+#[test]
+fn recording_onto_a_step_that_is_off_makes_it_a_single_hit_that_always_plays() {
+    // Snapping forward to step 2 and back to it, with and without a latency
+    // that puts the renderer ahead.
+    for (played_at, latency) in [(5000, 0), (6100, 0), (5000, 2000), (6100, 20_000)] {
+        let mut rig = Rig::with_block(48_000.0, 100);
+        rig.latency = latency;
+        set_up_hidden_step(&mut rig);
+        let before = project(&rig);
+        rig.act(ToggleRecording).act(Play);
+        rig.render(played_at + latency);
+        let start = rig.left.len() as u64;
+        rig.act(PlayAccent { track: SNARE });
+        let name = format!("at {played_at} with a latency of {latency}");
+        let step = project(&rig).patterns[0].tracks[SNARE].steps[1];
+        let settings = (step.on, step.velocity, step.probability, step.ratchet);
+        assert_eq!(settings, (true, 127, 100, 1), "{name}");
+
+        // Once by hand, and once on every later pass. The step lights up each
+        // time.
+        let lit = |rig: &Rig| rig.controller.heard_hit(SNARE, 1).unwrap().since;
+        rig.render(latency + 100);
+        assert_eq!(lit(&rig), 100, "{name}");
+        rig.render(102_000 + latency + 100 - rig.left.len());
+        assert_eq!(lit(&rig), 100, "{name}");
+        rig.render(100_000);
+        let expected = [(start, None), (102_000, Some(1)), (198_000, Some(1))];
+        assert_eq!(hits_on(&rig, SNARE), expected, "{name}");
+
+        // A take is one edit, and undoing it brings all the settings back.
+        let after = project(&rig);
+        rig.act(Stop).act(Undo);
+        assert_eq!(project(&rig), before, "{name}");
+        rig.act(Redo);
+        assert_eq!(project(&rig), after, "{name}");
+    }
+}
+
+#[test]
+fn recording_onto_a_step_turned_off_while_it_plays_does_not_bring_back_its_ratchet() {
+    // The kick has one step, so with the latency that step has come round again
+    // by the time it is recorded on.
+    for latency in [0, 6500] {
+        let mut rig = Rig::with_block(48_000.0, 100);
+        rig.latency = latency;
+        rig.steps(&[0]).act(SetRatchet {
+            track: KICK,
+            step: 0,
+            ratchet: 4,
+        });
+        rig.act(SetTrackLength {
+            track: KICK,
+            length: 1,
+        });
+        rig.act(ToggleRecording).act(Play).render(1000 + latency);
+        rig.steps(&[0]).render(100);
+        let by_hand = rig.left.len() as u64;
+        rig.hits.clear();
+        rig.act(PlayVoice { track: KICK }).render(12_000);
+        let step = by_hand.next_multiple_of(6000);
+        let expected = [(by_hand, None), (step, Some(0)), (step + 6000, Some(0))];
+        assert_eq!(hits_on(&rig, KICK), expected, "latency {latency}");
+    }
+}
+
+#[test]
+fn turning_a_step_on_by_hand_keeps_its_settings_also_while_recording() {
+    let mut rig = Rig::with_block(48_000.0, 100);
+    set_up_hidden_step(&mut rig);
+    rig.act(ToggleRecording).act(Play).render(5000);
+    rig.track_steps(SNARE, &[1]);
+    let step = project(&rig).patterns[0].tracks[SNARE].steps[1];
+    let settings = (step.on, step.velocity, step.probability, step.ratchet);
+    assert_eq!(settings, (true, 30, 0, 4));
+}
+
 #[test]
 fn a_recorded_closed_hi_hat_replaces_the_open_one_on_this_pass_whatever_its_probability() {
     // It has been heard, by hand, though the pattern might have left it out.
     let mut rig = Rig::with_block(48_000.0, 100);
-    rig.track_steps(OPEN_HAT, &[1]).act(SetProbability {
+    for track in [OPEN_HAT, CLOSED_HAT] {
+        rig.track_steps(track, &[1]);
+    }
+    rig.act(SetProbability {
         track: CLOSED_HAT,
         step: 1,
         probability: 0,

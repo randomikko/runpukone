@@ -79,7 +79,8 @@ pub enum Action {
     ///
     /// If it is playing and recording is on, the hit is also recorded on the
     /// step nearest to what is being heard, also when another pattern is shown.
-    /// It replaces the velocity of a step that is already on.
+    /// It replaces the velocity of a step that is already on, and turns on one
+    /// that is off as a single hit with a probability of 100%.
     PlayVoice {
         track: usize,
     },
@@ -701,8 +702,14 @@ impl Controller {
     fn record(&mut self, track: usize, at: RunStep, velocity: u8) {
         let step = at.on_track(&self.state.project.patterns[at.pattern].tracks[track]);
         self.edit_step(at.pattern, track, step, |step| {
-            step.on = true;
-            step.velocity = velocity;
+            // One that was off gives back just what was played, whatever it was
+            // set to when it was last on.
+            let settings = if step.on { *step } else { Step::NEW };
+            *step = Step {
+                on: true,
+                velocity,
+                ..settings
+            };
         });
     }
 
