@@ -21,3 +21,5 @@
 - GitHub's Windows computers have no sound output, so sound has to be checked by hand.
 - When the user signs out of Windows with unsaved changes, the app doesn't get to ask about them. The next start offers them back, as after a crash.
 - Released as 0.1.1. What is left has to be checked by hand on a Windows computer.
+- Windows are dragged on the thread that draws them, so the window lagged behind the pointer, also when stopped. Nothing is drawn now while it is moved. `measure-drag.ps1` in this folder measures the lag: on GitHub's computers 28 to 31 px (median) in 0.2.0, and 0 px since. The user confirmed on 2026-12-23 that dragging works.
+- The user found 0.2.0 slow to open on Windows. The cause isn't known yet. GitHub's computers took 0.2 to 1.4 s.
