@@ -2854,7 +2854,7 @@ checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
 
 [[package]]
 name = "runpukone"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpal",
  "eframe",
@@ -2869,7 +2869,7 @@ dependencies = [
 
 [[package]]
 name = "runpukone-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "rtrb",

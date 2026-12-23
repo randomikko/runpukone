@@ -24,14 +24,14 @@ fn work_survives_when_the_app_is_killed() {
         std::process::abort();
     }
     let folder = tempfile::tempdir().unwrap();
-    let status = Command::new(std::env::current_exe().unwrap())
+    let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "work_survives_when_the_app_is_killed"])
         .env(FOLDER, folder.path())
         .output()
-        .unwrap()
-        .status;
+        .unwrap();
     // And not by a panic, after which autosave still gets to finish.
-    assert!(was_aborted(status), "{status}");
+    let said = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert!(was_aborted(output.status), "{}\n{said}", output.status);
     let mut app = App::launch(folder.path());
     app.restore();
     assert_eq!(app.project().tempo, 98.0);

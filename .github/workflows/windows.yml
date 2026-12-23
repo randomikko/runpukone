@@ -16,7 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup update stable --no-self-update
-      - run: cargo test --release --locked
+      # The app itself has no tests, and takes long to compile.
+      - run: cargo test --release --locked --no-fail-fast -p runpukone-core
 
   build:
     runs-on: windows-latest
@@ -24,6 +25,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup update stable --no-self-update
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
       - run: cargo build --release --locked -p runpukone
       - name: See that it starts
         shell: pwsh

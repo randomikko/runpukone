@@ -7,6 +7,7 @@ use runpukone_core::Action::*;
 use runpukone_core::{PATTERNS, Project};
 use std::fs;
 use std::path::Path;
+use std::thread::sleep;
 use std::time::{Duration, SystemTime};
 
 /// The tempo of the work that a new launch would offer.
@@ -382,7 +383,11 @@ fn a_copy_that_cannot_be_written_is_reported_and_tried_again() {
     lock(folder.path());
     app.act(SetTempo(98.0));
     app.wait_for_change();
-    assert!(app.autosave.problem().is_some());
+    let problem = app.autosave.problem();
+    assert!(problem.is_some());
+    // Trying again many times doesn't make it another problem.
+    sleep(Duration::from_millis(20));
+    assert_eq!(app.autosave.problem(), problem);
     app.crash();
     unlock(folder.path());
     assert_eq!(offered(folder.path()), Some(99.0));

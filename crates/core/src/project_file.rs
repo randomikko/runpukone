@@ -227,7 +227,9 @@ pub(crate) fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
     // Elsewhere the folder decides who may use the file.
     #[cfg(unix)]
     file.permissions(fs::Permissions::from_mode(0o666));
-    let mut file = file.tempfile_in(folder.unwrap_or(Path::new(".")))?;
+    let mut file = file
+        .tempfile_in(folder.unwrap_or(Path::new(".")))
+        .map_err(without_path)?;
     file.write_all(contents)?;
     if let Some(permissions) = old_permissions {
         file.as_file().set_permissions(permissions)?;
@@ -235,6 +237,17 @@ pub(crate) fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
     file.as_file().sync_all()?;
     file.persist(path)?;
     Ok(())
+}
+
+/// Leaves out the name of the temporary file, which means nothing to the user
+/// and is another one at each try.
+fn without_path(error: io::Error) -> io::Error {
+    let text = error.to_string();
+    // `tempfile` adds this, and doesn't give out the error it was added to.
+    match text.split_once(" at path ") {
+        Some((reason, _)) => io::Error::new(error.kind(), reason),
+        None => error,
+    }
 }
 
 /// NaN is outside every range.
