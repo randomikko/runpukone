@@ -1,5 +1,5 @@
-use super::Sound;
 use super::dsp::{Decay, Filter, Noise, Sine};
+use super::{Sound, Synth};
 use crate::kit::{Knob, VoiceSettings};
 
 /// A sine that falls gently in pitch, with a touch of noise for the stick.
@@ -22,7 +22,7 @@ impl Tom {
     const RING: f64 = 0.13;
 }
 
-impl Sound for Tom {
+impl Synth for Tom {
     fn new(sample_rate: f64, noise: Noise) -> Self {
         Self {
             body: Sine::new(sample_rate),
@@ -35,7 +35,9 @@ impl Sound for Tom {
             hiss_cut: Filter::new(2500.0, 0.7, sample_rate),
         }
     }
+}
 
+impl Sound for Tom {
     fn set_knobs(&mut self, knobs: &VoiceSettings, sample_rate: f64) {
         self.loudness
             .set_seconds(Self::RING * knobs.stretch(), sample_rate);

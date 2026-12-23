@@ -1,4 +1,4 @@
-//! The 8 synthesized voices.
+//! The 8 voices: synthesized, or each playing a sample in place of that.
 
 mod clap;
 mod cowbell;
@@ -6,11 +6,12 @@ mod dsp;
 mod hat;
 mod kick;
 mod rimshot;
+mod sampler;
 mod snare;
 mod tom;
 
 use crate::glide::Glide;
-use crate::kit::{KNOBS, Kit, VoiceSettings};
+use crate::kit::{KNOBS, Kit, TrackSound, VoiceSettings};
 use crate::{DEFAULT_VELOCITY, TRACKS};
 use clap::Clap;
 use cowbell::Cowbell;
@@ -18,59 +19,88 @@ use dsp::{Decay, Noise};
 use hat::{ClosedHat, OpenHat};
 use kick::Kick;
 use rimshot::Rimshot;
+use sampler::Sampler;
 use snare::Snare;
 use tom::Tom;
 
 /// One strike of a voice, from its attack until it has died away.
-trait Sound: Copy + Send + 'static {
-    fn new(sample_rate: f64, noise: Noise) -> Self;
+trait Sound: Send + 'static {
     /// Called before the first sample, and again whenever a knob moves.
     fn set_knobs(&mut self, knobs: &VoiceSettings, sample_rate: f64);
     fn next_sample(&mut self) -> f64;
     fn is_over(&self) -> bool;
 }
 
+/// A sound made from nothing but its knobs.
+trait Synth: Sound {
+    fn new(sample_rate: f64, noise: Noise) -> Self;
+}
+
 /// All 8 voices, in track order.
-pub(crate) struct Voices([Box<dyn Voice>; TRACKS]);
+pub(crate) struct Voices([TrackVoice; TRACKS]);
+
+struct TrackVoice {
+    synth: Box<dyn Voice>,
+    /// Takes the place of `synth` while it has a sample.
+    sampler: Sampler,
+}
 
 impl Voices {
     pub fn new(sample_rate: f64, kit: &Kit) -> Self {
         // The levels balance the voices, which differ in raw loudness, and keep
         // a busy beat below 1.
-        Self([
-            Struck::<Kick>::boxed(0.6, 1, sample_rate, kit.voice(0)),
-            Struck::<Snare>::boxed(0.4, 2, sample_rate, kit.voice(1)),
-            Struck::<Clap>::boxed(0.32, 3, sample_rate, kit.voice(2)),
-            Struck::<ClosedHat>::boxed(0.22, 4, sample_rate, kit.voice(3)),
-            Struck::<OpenHat>::boxed(0.22, 5, sample_rate, kit.voice(4)),
-            Struck::<Tom>::boxed(0.38, 6, sample_rate, kit.voice(5)),
-            Struck::<Rimshot>::boxed(0.24, 7, sample_rate, kit.voice(6)),
-            Struck::<Cowbell>::boxed(0.12, 8, sample_rate, kit.voice(7)),
-        ])
+        let synths = [
+            Struck::<Kick>::boxed(0.6, 1, sample_rate, kit.synth(0)),
+            Struck::<Snare>::boxed(0.4, 2, sample_rate, kit.synth(1)),
+            Struck::<Clap>::boxed(0.32, 3, sample_rate, kit.synth(2)),
+            Struck::<ClosedHat>::boxed(0.22, 4, sample_rate, kit.synth(3)),
+            Struck::<OpenHat>::boxed(0.22, 5, sample_rate, kit.synth(4)),
+            Struck::<Tom>::boxed(0.38, 6, sample_rate, kit.synth(5)),
+            Struck::<Rimshot>::boxed(0.24, 7, sample_rate, kit.synth(6)),
+            Struck::<Cowbell>::boxed(0.12, 8, sample_rate, kit.synth(7)),
+        ];
+        let mut track = 0;
+        Self(synths.map(|synth| {
+            let sampler = Sampler::new(sample_rate, kit.sound(track).sampled());
+            track += 1;
+            TrackVoice { synth, sampler }
+        }))
     }
 
     pub fn strike(&mut self, track: usize, velocity: u8) {
-        self.0[track].strike(gain(velocity));
+        let voice = &mut self.0[track];
+        if !voice.sampler.strike(gain(velocity)) {
+            voice.synth.strike(gain(velocity));
+        }
     }
 
     pub fn cut_off(&mut self, track: usize) {
-        self.0[track].cut_off();
+        self.0[track].synth.cut_off();
+        self.0[track].sampler.cut_off();
     }
 
     /// Whether a sound that has already been heard is still going on.
     pub fn is_ringing(&self, track: usize) -> bool {
-        self.0[track].is_ringing()
+        self.0[track].synth.is_ringing() || self.0[track].sampler.is_ringing()
     }
 
     /// Turns a voice's knobs, for a sound that is ringing as well as for later
-    /// ones.
-    pub fn set_knobs(&mut self, track: usize, knobs: &VoiceSettings) {
-        self.0[track].set_knobs(knobs);
+    /// ones. If the voice changes to a sample, to another one or back to being
+    /// synthesized, what is ringing fades out.
+    pub fn set(&mut self, track: usize, sound: &TrackSound) {
+        let TrackVoice { synth, sampler } = &mut self.0[track];
+        if sampler.set(sound.sampled()) {
+            synth.cut_off();
+        }
+        synth.set_knobs(sound.synth());
     }
 
     /// The next sample of each voice.
     pub fn next_samples(&mut self) -> [f64; TRACKS] {
-        std::array::from_fn(|track| self.0[track].next_sample())
+        std::array::from_fn(|track| {
+            let TrackVoice { synth, sampler } = &mut self.0[track];
+            synth.next_sample() + sampler.next_sample()
+        })
     }
 }
 
@@ -82,18 +112,56 @@ fn gain(velocity: u8) -> f64 {
 
 trait Voice: Send {
     fn strike(&mut self, gain: f64);
-    /// Ends the sound quickly, but not so abruptly that it clicks.
     fn cut_off(&mut self);
     fn is_ringing(&self) -> bool;
     fn set_knobs(&mut self, knobs: &VoiceSettings);
     fn next_sample(&mut self) -> f64;
 }
 
+/// A synthesized voice.
 struct Struck<S> {
+    strikes: Strikes<S>,
+    noise: Noise,
+}
+
+impl<S: Synth> Struck<S> {
+    fn boxed(level: f64, seed: u64, sample_rate: f64, knobs: &VoiceSettings) -> Box<dyn Voice> {
+        Box::new(Self {
+            strikes: Strikes::new(level, sample_rate, knobs),
+            noise: Noise::new(seed, sample_rate),
+        })
+    }
+}
+
+impl<S: Synth> Voice for Struck<S> {
+    fn strike(&mut self, gain: f64) {
+        let sound = S::new(self.strikes.sample_rate, self.noise.split());
+        self.strikes.strike(sound, gain);
+    }
+
+    fn cut_off(&mut self) {
+        self.strikes.cut_off();
+    }
+
+    fn is_ringing(&self) -> bool {
+        self.strikes.is_ringing()
+    }
+
+    fn set_knobs(&mut self, knobs: &VoiceSettings) {
+        self.strikes.set_knobs(knobs);
+    }
+
+    fn next_sample(&mut self) -> f64 {
+        self.strikes.next_sample()
+    }
+}
+
+/// The strikes of one voice that still sound: the latest, and those that it has
+/// cut off.
+struct Strikes<S> {
     sample_rate: f64,
     level: f64,
     knobs: Glide<KNOBS>,
-    noise: Noise,
     /// The latest strike and its gain.
     current: Option<(S, f64)>,
     /// Whether `current` has yet to give its first sample.
@@ -104,21 +172,18 @@ struct Struck<S> {
     fading: [Option<(S, Decay)>; 4],
 }
 
-impl<S: Sound> Struck<S> {
-    fn boxed(level: f64, seed: u64, sample_rate: f64, knobs: &VoiceSettings) -> Box<dyn Voice> {
-        Box::new(Self {
+impl<S: Sound> Strikes<S> {
+    fn new(level: f64, sample_rate: f64, knobs: &VoiceSettings) -> Self {
+        Self {
             sample_rate,
             level,
             knobs: Glide::new(knobs.0, sample_rate),
-            noise: Noise::new(seed, sample_rate),
             current: None,
             unheard: false,
-            fading: [None; 4],
-        })
+            fading: [const { None }; 4],
+        }
     }
-}
 
-impl<S: Sound> Struck<S> {
     fn pass_on_knobs(&mut self) {
         let knobs = VoiceSettings(self.knobs.now());
         let fading = self.fading.iter_mut().flatten().map(|(sound, _)| sound);
@@ -127,17 +192,15 @@ impl<S: Sound> Struck<S> {
             sound.set_knobs(&knobs, self.sample_rate);
         }
     }
-}
 
-impl<S: Sound> Voice for Struck<S> {
-    fn strike(&mut self, gain: f64) {
+    fn strike(&mut self, mut sound: S, gain: f64) {
         self.cut_off();
-        let mut sound = S::new(self.sample_rate, self.noise.split());
         sound.set_knobs(&VoiceSettings(self.knobs.now()), self.sample_rate);
         self.current = Some((sound, gain));
         self.unheard = true;
     }
 
+    /// Ends the sound quickly, but not so abruptly that it clicks.
     fn cut_off(&mut self) {
         if let Some((old, gain)) = self.current.take()
             && !self.unheard

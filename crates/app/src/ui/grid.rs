@@ -13,7 +13,7 @@ use super::keys::{SELECT_KEYS, VOICES};
 use super::light::brightness;
 use super::look::{
     ACCENT, ACCENT_DIM, CONTROL, CORNERS, Choice, GAP, LIGHT, Lit, PANEL, TEXT, TEXT_DIM, choose,
-    draw_button, draw_focus, strong,
+    draw_button, draw_focus, draw_truncated, strong,
 };
 use crate::motion;
 
@@ -72,14 +72,21 @@ impl App {
         let rows = height - HEADER_HEIGHT - ROW_GAP * TRACKS as f32;
         let row = (rows / TRACKS as f32).floor().clamp(32.0, 64.0);
         for track in 0..TRACKS {
-            self.track(ui, track, row, lights);
+            self.rows[track] = self.track(ui, track, row, lights);
+        }
+        if let Some(track) = self.drop_target {
+            let stroke = Stroke::new(1.5, LIGHT);
+            let around = self.rows[track].expand(2.0);
+            ui.painter()
+                .rect_stroke(around, CORNERS + 2.0, stroke, StrokeKind::Outside);
         }
     }
 
     /// One track. `lights` says whether its steps light up when they are heard.
-    fn track(&mut self, ui: &mut Ui, track: usize, height: f32, lights: bool) {
+    /// Returns where it is.
+    fn track(&mut self, ui: &mut Ui, track: usize, height: f32, lights: bool) -> Rect {
         let (name, key) = VOICES[track];
-        ui.horizontal(|ui| {
+        let row = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
             let silencing = self.controller.state().project.silencing;
             let audible = silencing.is_audible(track);
@@ -93,10 +100,19 @@ impl App {
             if response.clicked() {
                 self.selected = track;
             }
+            let sample = self.controller.state().project.kit.sample(track);
+            let sample = sample.map(|sample| sample.name());
             response.widget_info(|| {
-                WidgetInfo::selected(Role::RadioButton, true, selected, format!("{name} track"))
+                let label = match sample {
+                    Some(sample) => format!("{name} track, sample {sample}"),
+                    None => format!("{name} track"),
+                };
+                WidgetInfo::selected(Role::RadioButton, true, selected, label)
             });
-            draw_name(ui, &response, track, selected, audible);
+            draw_name(ui, &response, track, sample, selected, audible);
+            if let Some(sample) = sample {
+                response.on_hover_text(format!("Plays the sample “{sample}”"));
+            }
 
             let mute = Action::ToggleMute { track };
             let solo = Action::ToggleSolo { track };
@@ -167,6 +183,7 @@ impl App {
                     .apply(Action::SetTrackLength { track, length });
             }
         });
+        row.response.rect
     }
 
     /// Chooses what dragging a step sets.
@@ -505,8 +522,16 @@ fn draw_key(ui: &Ui, rect: Rect, key: &str) {
         .text(cap.center(), Align2::CENTER_CENTER, key, font, TEXT);
 }
 
-/// The track's number, which is also the key that selects it, and its name.
-fn draw_name(ui: &Ui, response: &Response, track: usize, selected: bool, audible: bool) {
+/// The track's number, which is also the key that selects it, its name, and below
+/// that the name of its sample, if it has one.
+fn draw_name(
+    ui: &Ui,
+    response: &Response,
+    track: usize,
+    sample: Option<&str>,
+    selected: bool,
+    audible: bool,
+) {
     let rect = response.rect;
     let painter = ui.painter();
     let (fill, color) = Lit::light(selected).colors(response);
@@ -529,7 +554,13 @@ fn draw_name(ui: &Ui, response: &Response, track: usize, selected: bool, audible
     } else {
         FontId::proportional(13.0)
     };
-    let left = left + vec2(14.0, 0.0);
+    let mut left = left + vec2(14.0, 0.0);
+    if let Some(sample) = sample {
+        let below = left + vec2(0.0, 8.0);
+        let width = rect.right() - below.x - 4.0;
+        draw_truncated(ui, below, width, sample, 10.5, dim);
+        left.y -= 7.0;
+    }
     painter.text(left, Align2::LEFT_CENTER, VOICES[track].0, font, color);
     draw_focus(ui, response, rect);
 }

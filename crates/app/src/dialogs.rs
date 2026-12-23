@@ -26,6 +26,12 @@ pub fn file_to_save(frame: &eframe::Frame, name: &str) -> Choice {
     Box::pin(async { Some(choice.await?.path().to_owned()) })
 }
 
+pub fn sample_to_load(frame: &eframe::Frame) -> Choice {
+    let dialog = AsyncFileDialog::new().set_parent(frame);
+    let choice = dialog.add_filter("WAV file", &["wav", "wave"]).pick_file();
+    Box::pin(async { Some(choice.await?.path().to_owned()) })
+}
+
 /// Asks for a folder to put exported files in. A new one can be made there.
 pub fn folder_for_export(frame: &eframe::Frame) -> Choice {
     let dialog = AsyncFileDialog::new().set_parent(frame);

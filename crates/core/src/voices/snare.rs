@@ -1,5 +1,5 @@
-use super::Sound;
 use super::dsp::{Decay, Filter, Noise, Sine};
+use super::{Sound, Synth};
 use crate::kit::{Knob, VoiceSettings};
 
 /// Two tones for the drum head and filtered noise for the wires under it.
@@ -26,7 +26,7 @@ impl Snare {
     const HISS_HZ: f64 = 9000.0;
 }
 
-impl Sound for Snare {
+impl Synth for Snare {
     fn new(sample_rate: f64, noise: Noise) -> Self {
         Self {
             low: Sine::new(sample_rate),
@@ -41,7 +41,9 @@ impl Sound for Snare {
             hiss_cut: Filter::new(Self::HISS_HZ, 0.7, sample_rate),
         }
     }
+}
 
+impl Sound for Snare {
     fn set_knobs(&mut self, knobs: &VoiceSettings, sample_rate: f64) {
         self.head
             .set_seconds(Self::HEAD_RING * knobs.stretch(), sample_rate);

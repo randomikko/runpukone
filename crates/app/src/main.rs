@@ -5,6 +5,7 @@ mod files;
 mod modal;
 mod motion;
 mod quit;
+mod samples;
 mod ui;
 
 use std::path::PathBuf;

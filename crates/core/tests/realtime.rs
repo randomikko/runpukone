@@ -3,7 +3,9 @@
 mod common;
 use common::Rig;
 use runpukone_core::Action::*;
-use runpukone_core::{Autosave, Delay, Knob, NoteLength, PATTERNS, Reverb, Sends};
+use runpukone_core::{
+    Autosave, Delay, Export, ExportSettings, Knob, NoteLength, PATTERNS, Reverb, Sends,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::time::Duration;
@@ -58,6 +60,64 @@ fn recording_neither_allocates_nor_frees_memory_while_rendering() {
         count += COUNT.get() - before;
     }
     assert!(rig.controller.state().recording);
+    assert_eq!(count, 0);
+}
+
+#[test]
+fn samples_neither_allocate_nor_free_memory_while_rendering() {
+    let folder = tempfile::tempdir().unwrap();
+    // Exports, because they are WAV files that are there anyway.
+    let files = [1, 2].map(|bars| {
+        let settings = ExportSettings {
+            bars,
+            ..ExportSettings::default()
+        };
+        let mut rig = Rig::new(48_000.0);
+        rig.controller.load_demo();
+        let project = rig.controller.state().project.clone();
+        let mut export = Export::start(project, settings, "Beat", folder.path(), || ());
+        loop {
+            if let Some(result) = export.take_result() {
+                return result.unwrap().path;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+    // At another rate than the samples have, so that they are converted.
+    let mut rig = Rig::new(44_100.0);
+    let (mut left, mut right) = (vec![0.0; 512], vec![0.0; 512]);
+    rig.all_steps().act(SetTempo(400.0)).act(Play);
+    let mut count = 0;
+    let mut render = |rig: &mut Rig| {
+        let before = COUNT.get();
+        rig.renderer.render(&mut left, &mut right);
+        count += COUNT.get() - before;
+    };
+    for i in 0..400 {
+        let track = i % 8;
+        match i % 5 {
+            // Nobody else has the sample that this one replaces.
+            0..3 => rig.controller.load_sample(track, &files[i % 2]).unwrap(),
+            3 => _ = rig.act(RemoveSample { track }),
+            _ => _ = rig.act(Undo).act(Undo).act(Redo),
+        }
+        if i % 50 == 49 {
+            // Undo lets go of all samples too.
+            rig.controller.new_project();
+            rig.all_steps();
+        }
+        if i % 3 > 0 {
+            rig.controller.update(i as u64 * 512);
+        }
+        render(&mut rig);
+        rig.controller.update(i as u64 * 512);
+        rig.act(SetKnob {
+            track,
+            knob: Knob::Tune,
+            value: (i % 25) as f64 - 12.0,
+        });
+        render(&mut rig);
+    }
     assert_eq!(count, 0);
 }
 

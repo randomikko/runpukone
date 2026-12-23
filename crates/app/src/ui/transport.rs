@@ -10,7 +10,7 @@ use runpukone_core::{Action, SWING_RANGE, TEMPO_RANGE};
 use super::App;
 use super::keys::{FILE_COMMANDS, MenuChoice};
 use super::look::{
-    ACCENT, CORNERS, GAP, Lit, PANEL, TEXT, TEXT_DIM, draw_button, draw_focus, triangle,
+    ACCENT, CORNERS, GAP, Lit, PANEL, TEXT_DIM, draw_button, draw_focus, draw_menu_mark, triangle,
 };
 
 const HEIGHT: f32 = 36.0;
@@ -205,12 +205,6 @@ fn file_menu(ui: &mut Ui) -> Option<MenuChoice> {
         }
     });
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "File"));
-    let center = response.rect.right_center() - vec2(15.0, 0.0);
-    let corners = [vec2(-4.0, -2.0), vec2(4.0, -2.0), vec2(0.0, 3.0)];
-    ui.painter().add(egui::Shape::convex_polygon(
-        corners.map(|corner| center + corner).to_vec(),
-        TEXT,
-        Stroke::NONE,
-    ));
+    draw_menu_mark(ui, &response);
     choice
 }

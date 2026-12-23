@@ -303,7 +303,7 @@ fn a_file_from_before_there_were_effects_opens_without_any() {
 #[test]
 fn a_file_from_a_newer_version_is_refused_with_its_own_message() {
     // Whatever else has changed in it.
-    let message = refused(br#"{"version": 2, "tempo": "fast"}"#);
+    let message = refused(br#"{"version": 3, "tempo": "fast"}"#);
     assert!(message.contains("newer version"), "{message}");
 }
 

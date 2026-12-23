@@ -1,18 +1,21 @@
-//! The knobs: those of the selected track, and how any knob is drawn and turned.
+//! The selected track: its sound and its knobs. Also how any knob is drawn and
+//! turned.
 
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    vec2,
+    self, Align2, Button, Color32, CursorIcon, FontId, OpenUrl, Pos2, Rect, RichText, Role, Sense,
+    Stroke, Ui, Vec2, WidgetInfo, containers::menu::MenuButton, vec2,
 };
 use runpukone_core::{Action, Knob};
 
 use super::App;
 use super::keys::VOICES;
 use super::look::{
-    ACCENT, CONTROL, CORNERS, GAP, LIGHT, SCALE, SURFACE, TEXT, TEXT_DIM, draw_focus, strong,
+    ACCENT, CONTROL, CORNERS, GAP, LIGHT, SCALE, SURFACE, TEXT, TEXT_DIM, draw_focus,
+    draw_menu_mark, draw_truncated, strong,
 };
+use crate::samples::LIBRARIES;
 
 /// The height of [`App::track_knobs`].
 pub(super) const TRACK_PANEL_HEIGHT: f32 = KNOB_SIZE.y + 2.0 * PADDING.y;
@@ -26,22 +29,26 @@ impl App {
         let (name, key) = VOICES[track];
         panel(ui, TRACK_PANEL_HEIGHT, |ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(104.0, KNOB_SIZE.y), Sense::hover());
+            let title = rect.left_top() + vec2(0.0, 14.0);
             let painter = ui.painter();
-            let title = rect.left_center() - vec2(0.0, 9.0);
             painter.text(title, Align2::LEFT_CENTER, name, strong(17.0), LIGHT);
-            painter.text(
-                rect.left_center() + vec2(0.0, 12.0),
-                Align2::LEFT_CENTER,
-                format!("Track {}, key {}", track + 1, key.name()),
-                FontId::proportional(12.0),
-                TEXT_DIM,
-            );
+            let place = format!("Track {}, key {}", track + 1, key.name());
+            let sample = self.controller.state().project.kit.sample(track);
+            let text = sample.map_or(&*place, |sample| sample.name());
+            let below = title + vec2(0.0, 21.0);
+            draw_truncated(ui, below, rect.width(), text, 12.0, TEXT_DIM);
+            let button = rect.with_min_y(rect.max.y - 26.0);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(button), |ui| {
+                self.sample_menu(ui, track);
+            });
             // Its own id for each track, so that a drag ends if another track is
             // selected in the middle of it.
             ui.push_id(track, |ui| {
-                for &knob in Knob::of(track) {
-                    let value = self.controller.state().project.kit.get(track, knob);
-                    if let Some(value) = turn_knob(ui, name, knob, value) {
+                let kit = &self.controller.state().project.kit;
+                for &knob in kit.knobs(track) {
+                    let kit = &self.controller.state().project.kit;
+                    let (value, default) = (kit.get(track, knob), kit.default_of(track, knob));
+                    if let Some(value) = turn_knob(ui, name, knob, default, value) {
                         self.controller
                             .apply(Action::SetKnob { track, knob, value });
                     }
@@ -52,6 +59,35 @@ impl App {
                 self.sends(ui);
             });
         });
+    }
+
+    /// Loads a sample onto a track or takes it away, and shows where to get some.
+    fn sample_menu(&mut self, ui: &mut Ui, track: usize) {
+        let has_sample = self.controller.state().project.kit.sample(track).is_some();
+        // The space at the right is for a triangle.
+        let button = Button::new("Sample").right_text("   ");
+        let button = MenuButton::from_button(button.min_size(vec2(88.0, 24.0)));
+        let (response, _) = button.ui(ui, |ui| {
+            ui.set_min_width(210.0);
+            if ui.button("Load a WAV file…").clicked() {
+                self.loader.ask_for(track);
+            }
+            let back = Button::new("Back to the synthesized voice");
+            if ui.add_enabled(has_sample, back).clicked() {
+                self.controller.apply(Action::RemoveSample { track });
+            }
+            ui.separator();
+            ui.label(RichText::new("Find free samples on the web").color(TEXT_DIM));
+            for library in LIBRARIES {
+                let item = ui.button(library.name).on_hover_text(library.about);
+                if item.clicked() {
+                    ui.ctx().open_url(OpenUrl::new_tab(library.url));
+                }
+            }
+        });
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Sample"));
+        draw_menu_mark(ui, &response);
+        response.on_hover_text("Play a WAV file on this track. You can also drop one on it.");
     }
 }
 
@@ -98,13 +134,13 @@ pub(super) enum DialSize {
 }
 
 /// A knob of a voice: see [`turn_dial`].
-fn turn_knob(ui: &mut Ui, voice: &str, knob: Knob, value: f64) -> Option<f64> {
+fn turn_knob(ui: &mut Ui, voice: &str, knob: Knob, default: f64, value: f64) -> Option<f64> {
     let name = knob.name();
     let dial = Dial {
         name,
         label: &format!("{voice} {name}"),
         range: knob.range(),
-        default: knob.default(),
+        default,
         show: &|value| knob_value(knob, value),
         size: DialSize::Large,
     };

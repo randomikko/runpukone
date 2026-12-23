@@ -1,14 +1,38 @@
 //! Changing the project, also by undo and by recording.
 
+use std::path::Path;
+use std::sync::Arc;
+
 use super::Controller;
 use crate::effects::Effects;
-use crate::kit::Knob;
 use crate::messages::{Command, RunStep};
 use crate::pattern::Step;
 use crate::project::Project;
+use crate::sample::{Sample, SampleError};
 use crate::{PATTERNS, TRACKS};
 
 impl Controller {
+    /// Makes a track play a sample from a WAV file instead of its synthesized
+    /// voice, which keeps its knobs for [`Action::RemoveSample`]. The project
+    /// holds the sample itself, so the file isn't needed any more after this. If
+    /// this fails, nothing changes.
+    ///
+    /// [`Action::RemoveSample`]: super::Action::RemoveSample
+    pub fn load_sample(&mut self, track: usize, path: &Path) -> Result<(), SampleError> {
+        assert!(track < TRACKS, "no track {track}");
+        let sample = Arc::new(Sample::read(path)?);
+        self.state.project.kit.load(track, sample);
+        self.send_sound(track);
+        self.finish_action();
+        Ok(())
+    }
+
+    /// Tells the renderer what a track now sounds like.
+    pub(super) fn send_sound(&mut self, track: usize) {
+        let to = self.state.project.kit.sound(track).clone();
+        self.send(Command::SetSound { track, to });
+    }
+
     /// The patterns that undo and redo have changed since the last call, apart
     /// from the one that was shown. The user can't see such a change unless
     /// told.
@@ -56,11 +80,9 @@ impl Controller {
             }
         }
         for track in 0..TRACKS {
-            for &knob in Knob::of(track) {
-                let value = kit.get(track, knob);
-                if value != old.kit.get(track, knob) {
-                    self.send(Command::SetKnob { track, knob, value });
-                }
+            if kit.sound(track) != old.kit.sound(track) {
+                let to = kit.sound(track).clone();
+                self.send(Command::SetSound { track, to });
             }
             let on = silencing.muted[track];
             if on != old.silencing.muted[track] {

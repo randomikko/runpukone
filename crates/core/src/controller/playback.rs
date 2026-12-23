@@ -10,6 +10,7 @@ impl Controller {
     /// coming out of the speakers, which trails what has been rendered.
     pub fn update(&mut self, heard: u64) {
         self.send_waiting();
+        self.free_samples();
         self.take_reports();
         self.heard = heard;
         while let Some(&started) = self.coming_steps.front()

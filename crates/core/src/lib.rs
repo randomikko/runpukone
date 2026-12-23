@@ -24,10 +24,12 @@ mod random;
 mod recovery;
 mod renderer;
 mod reports;
+mod sample;
 mod send_effects;
 mod sequencer;
 mod voices;
 mod wav;
+mod wav_reader;
 
 pub use autosave::Autosave;
 pub use controller::{Action, Controller, State};
@@ -45,6 +47,7 @@ pub use project::Project;
 pub use project_file::OpenError;
 pub use recovery::{Leftover, Work};
 pub use renderer::Renderer;
+pub use sample::{LONGEST_SAMPLE, Sample, SampleError};
 pub use wav::SampleFormat;
 
 pub const STEPS: usize = 16;

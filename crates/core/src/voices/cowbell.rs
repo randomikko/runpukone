@@ -1,5 +1,5 @@
-use super::Sound;
 use super::dsp::{Decay, Filter, Noise, Square};
+use super::{Sound, Synth};
 use crate::kit::{Knob, VoiceSettings};
 
 /// Two clashing square waves with a hard edge and a longer ring.
@@ -17,7 +17,7 @@ impl Cowbell {
     const RING: f64 = 0.11;
 }
 
-impl Sound for Cowbell {
+impl Synth for Cowbell {
     fn new(sample_rate: f64, _noise: Noise) -> Self {
         Self {
             notes: Self::NOTES_HZ.map(|hz| Square::new(hz, 0.0, sample_rate)),
@@ -26,7 +26,9 @@ impl Sound for Cowbell {
             ring: Decay::new(0.4, Self::RING, sample_rate),
         }
     }
+}
 
+impl Sound for Cowbell {
     fn set_knobs(&mut self, knobs: &VoiceSettings, sample_rate: f64) {
         self.ring
             .set_seconds(Self::RING * knobs.stretch(), sample_rate);

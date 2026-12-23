@@ -4,6 +4,7 @@ mod playback;
 mod queue;
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use rtrb::{Consumer, Producer};
 
@@ -14,6 +15,7 @@ use crate::kit::Knob;
 use crate::messages::{Command, Hit, Report, RunStep};
 use crate::pattern::Pattern;
 use crate::project::Project;
+use crate::sample::Sample;
 use crate::{
     ACCENT_VELOCITY, DEFAULT_VELOCITY, PATTERNS, PROBABILITY_RANGE, RATCHET_RANGE, STEPS,
     SWING_RANGE, TEMPO_RANGE, TRACKS, VELOCITY_RANGE, within,
@@ -95,11 +97,19 @@ pub enum Action {
     /// Undo treats everything done while recording and playing, a take, as one
     /// edit.
     ToggleRecording,
-    /// Turns a knob that the track's voice has, within [`Knob::range`].
+    /// Turns one of the knobs that the track has now, see [`Kit::knobs`], within
+    /// [`Knob::range`].
+    ///
+    /// [`Kit::knobs`]: crate::Kit::knobs
     SetKnob {
         track: usize,
         knob: Knob,
         value: f64,
+    },
+    /// Goes back from a sample to the synthesized voice, as it was before
+    /// [`Controller::load_sample`].
+    RemoveSample {
+        track: usize,
     },
     ToggleMute {
         track: usize,
@@ -174,6 +184,8 @@ pub struct Controller {
     batch: Vec<Command>,
     /// Batches that did not fit in the queue, waiting for the next chance.
     unsent: VecDeque<Vec<Command>>,
+    /// Every sample that the renderer may still have.
+    lent: Vec<Arc<Sample>>,
     reports: Consumer<Report>,
     hits: Vec<Hit>,
     heard_hits: HeardHits,
@@ -205,6 +217,7 @@ impl Controller {
             commands,
             batch: Vec::new(),
             unsent: VecDeque::new(),
+            lent: Vec::new(),
             reports,
             hits: Vec::new(),
             heard_hits: HeardHits::new(),
@@ -336,13 +349,17 @@ impl Controller {
             Action::ToggleRecording => self.state.recording = !self.state.recording,
             Action::SetKnob { track, knob, value } => {
                 assert!(
-                    Knob::of(track).contains(&knob),
+                    self.state.project.kit.knobs(track).contains(&knob),
                     "track {track} has no {knob:?}"
                 );
                 if let Some(value) = within(knob.range(), value) {
                     self.state.project.kit.set(track, knob, value);
                     self.send(Command::SetKnob { track, knob, value });
                 }
+            }
+            Action::RemoveSample { track } => {
+                self.state.project.kit.set_sampled(track, None);
+                self.send_sound(track);
             }
             Action::ToggleMute { track } => {
                 let on = !self.state.project.silencing.muted[track];
@@ -391,6 +408,11 @@ impl Controller {
                 }
             }
         }
+        self.finish_action();
+    }
+
+    /// To be called after everything that may have changed the project.
+    fn finish_action(&mut self) {
         let taking = self.state.playing && self.state.recording;
         self.history.set_taking(taking, &self.state.project);
         self.history.follow(&self.state.project);

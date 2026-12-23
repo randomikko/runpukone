@@ -1,5 +1,5 @@
-use super::Sound;
 use super::dsp::{Decay, Filter, Noise, Sine};
+use super::{Sound, Synth};
 use crate::kit::{Knob, VoiceSettings};
 
 /// Two short, overdriven tones: the stick on the rim and the shell under it.
@@ -18,7 +18,7 @@ impl Rimshot {
     const RING: f64 = 0.009;
 }
 
-impl Sound for Rimshot {
+impl Synth for Rimshot {
     fn new(sample_rate: f64, _noise: Noise) -> Self {
         Self {
             shell: Sine::new(sample_rate),
@@ -29,7 +29,9 @@ impl Sound for Rimshot {
             rumble_cut: Filter::new(400.0, 0.7, sample_rate),
         }
     }
+}
 
+impl Sound for Rimshot {
     fn set_knobs(&mut self, knobs: &VoiceSettings, sample_rate: f64) {
         self.loudness
             .set_seconds(Self::RING * knobs.stretch(), sample_rate);

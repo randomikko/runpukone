@@ -1,6 +1,6 @@
 use crate::TRACKS;
 use crate::effects::{Delay, Reverb, Sends};
-use crate::kit::Knob;
+use crate::kit::{Knob, TrackSound};
 use crate::pattern::{Pattern, Step, Track};
 
 /// How many commands fit in the queue to the renderer. One action must never
@@ -11,7 +11,7 @@ pub(crate) const COMMANDS: usize = 1024;
 pub(crate) const REPORTS: usize = 4096;
 
 /// What the controller tells the renderer.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 #[expect(
     clippy::large_enum_variant,
     reason = "the renderer would have to free a box, which it must not"
@@ -64,6 +64,13 @@ pub(crate) enum Command {
         track: usize,
         knob: Knob,
         value: f64,
+    },
+    /// Sets all knobs of a track's voice at once, and the sample that it plays,
+    /// if any. The controller keeps the sample until the renderer has let go of
+    /// it: see `Controller::send`.
+    SetSound {
+        track: usize,
+        to: TrackSound,
     },
     SetMute {
         track: usize,

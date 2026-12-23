@@ -20,8 +20,12 @@ One row of steps that plays one voice.
 _Avoid_: Channel, lane
 
 **Voice**:
-The synthesized drum sound that a track plays.
-_Avoid_: Instrument, sample
+The sound that a track plays: a synthesized drum, or a sample in its place.
+_Avoid_: Instrument
+
+**Sample**:
+A sound from a WAV file that a track can play as its voice. The project holds the sound itself, not the file.
+_Avoid_: Clip, one-shot
 
 **Track length**:
 The number of steps, 1 to 16, a track plays before it loops. Each track in a pattern has its own.
@@ -39,7 +43,7 @@ Everything done from when recording starts during playback until it or playback 
 _Avoid_: Recording (for the result)
 
 **Kit**:
-The sound settings of all 8 voices. A project has exactly one, shared by all its patterns.
+The sound of all 8 voices: their settings and samples. A project has exactly one, shared by all its patterns.
 _Avoid_: Preset, sound bank
 
 **Send**:

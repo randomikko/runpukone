@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 rtrb = "0.4"
 # Knob values must come back exactly as they were saved.
 serde_json = { version = "1", features = ["float_roundtrip"] }

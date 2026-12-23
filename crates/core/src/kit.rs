@@ -1,11 +1,13 @@
-//! The kit: the sound settings of all 8 voices, as plain data.
+//! The kit: the sound of all 8 voices, as plain data.
 
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
+use crate::sample::Sample;
 use crate::{CLOSED_HAT, OPEN_HAT, TRACKS};
 
 /// A setting that shapes a voice. Which ones a track has is up to its voice:
-/// see [`Knob::of`]. Unless noted, a knob goes from 0 to 100, and 50 is how the
+/// see [`Kit::knobs`]. Unless noted, a knob goes from 0 to 100, and 50 is how the
 /// voice was designed to sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Knob {
@@ -33,7 +35,10 @@ pub enum Knob {
 pub(crate) const KNOBS: usize = Knob::Sweep as usize + 1;
 
 impl Knob {
-    /// The knobs of a track's voice.
+    /// Those of a sample, whichever track plays it.
+    pub(crate) const OF_SAMPLE: &[Knob] = &[Knob::Level, Knob::Pan, Knob::Tune, Knob::Decay];
+
+    /// The knobs of a track's synthesized voice.
     pub fn of(track: usize) -> &'static [Knob] {
         use Knob::*;
         match track {
@@ -72,6 +77,7 @@ impl Knob {
         }
     }
 
+    /// Where it is in a synthesized voice to begin with.
     pub fn default(self) -> f64 {
         match self {
             Knob::Pan | Knob::Tune | Knob::Drive => 0.0,
@@ -86,6 +92,14 @@ impl Knob {
 pub(crate) struct VoiceSettings(pub [f64; KNOBS]);
 
 impl VoiceSettings {
+    pub const EMPTY: Self = Self([0.0; KNOBS]);
+
+    /// Keeps `value` within the knob's range.
+    pub fn set(&mut self, knob: Knob, value: f64) {
+        let range = knob.range();
+        self.0[knob as usize] = value.clamp(*range.start(), *range.end());
+    }
+
     pub fn get(&self, knob: Knob) -> f64 {
         self.0[knob as usize]
     }
@@ -111,35 +125,151 @@ impl VoiceSettings {
     }
 }
 
-/// The sound settings of all 8 voices. A project has exactly one kit, shared
-/// by all its patterns.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Kit([VoiceSettings; TRACKS]);
+/// A sample on a track, with knobs of its own, so that those of the synthesized
+/// voice stay as they are.
+#[derive(Clone, Debug)]
+pub(crate) struct Sampled {
+    pub sample: Arc<Sample>,
+    pub settings: VoiceSettings,
+}
+
+impl Sampled {
+    /// With all knobs where they are to begin with.
+    pub fn new(sample: Arc<Sample>) -> Self {
+        let mut settings = VoiceSettings::EMPTY;
+        for &knob in Knob::OF_SAMPLE {
+            settings.set(knob, Self::default(knob));
+        }
+        Self { sample, settings }
+    }
+
+    /// Decay starts at the top, where the whole sample is heard.
+    fn default(knob: Knob) -> f64 {
+        match knob {
+            Knob::Decay => 100.0,
+            _ => knob.default(),
+        }
+    }
+}
+
+/// Projects are compared all the time, so this doesn't look through the audio if
+/// both are the very same sample.
+impl PartialEq for Sampled {
+    fn eq(&self, other: &Self) -> bool {
+        self.settings == other.settings
+            && (Arc::ptr_eq(&self.sample, &other.sample) || self.sample == other.sample)
+    }
+}
+
+/// What a track sounds like: its synthesized voice, or a sample in its place.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TrackSound {
+    synth: VoiceSettings,
+    sampled: Option<Sampled>,
+}
+
+impl TrackSound {
+    /// The knobs of the synthesized voice, also while a sample is in its place.
+    pub fn synth(&self) -> &VoiceSettings {
+        &self.synth
+    }
+
+    pub fn sampled(&self) -> Option<&Sampled> {
+        self.sampled.as_ref()
+    }
+
+    /// The knobs in use.
+    fn settings(&self) -> &VoiceSettings {
+        let sampled = self.sampled.as_ref();
+        sampled.map_or(&self.synth, |sampled| &sampled.settings)
+    }
+}
+
+/// The sound of all 8 voices. A project has exactly one kit, shared by all its
+/// patterns.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kit([TrackSound; TRACKS]);
 
 impl Default for Kit {
     fn default() -> Self {
-        let mut kit = Self([VoiceSettings([0.0; KNOBS]); TRACKS]);
-        for track in 0..TRACKS {
+        Self(std::array::from_fn(|track| {
+            let mut synth = VoiceSettings::EMPTY;
             for &knob in Knob::of(track) {
-                kit.set(track, knob, knob.default());
+                synth.set(knob, knob.default());
             }
-        }
-        kit
+            TrackSound {
+                synth,
+                sampled: None,
+            }
+        }))
     }
 }
 
 impl Kit {
+    /// The knobs that a track has now: those of its sample, or else those of its
+    /// synthesized voice.
+    pub fn knobs(&self, track: usize) -> &'static [Knob] {
+        match self.0[track].sampled {
+            Some(_) => Knob::OF_SAMPLE,
+            None => Knob::of(track),
+        }
+    }
+
+    /// Where one of [`Self::knobs`] is now.
     pub fn get(&self, track: usize, knob: Knob) -> f64 {
-        self.0[track].get(knob)
+        self.voice(track).get(knob)
     }
 
-    /// Keeps `value` within the knob's range.
+    /// Where one of [`Self::knobs`] is to begin with.
+    pub fn default_of(&self, track: usize, knob: Knob) -> f64 {
+        match self.0[track].sampled {
+            Some(_) => Sampled::default(knob),
+            None => knob.default(),
+        }
+    }
+
+    /// The sample that a track plays in place of its synthesized voice.
+    pub fn sample(&self, track: usize) -> Option<&Sample> {
+        self.0[track].sampled().map(|sampled| &*sampled.sample)
+    }
+
+    /// Turns one of [`Self::knobs`]. Keeps `value` within the knob's range.
     pub(crate) fn set(&mut self, track: usize, knob: Knob, value: f64) {
-        let range = knob.range();
-        self.0[track].0[knob as usize] = value.clamp(*range.start(), *range.end());
+        let sound = &mut self.0[track];
+        let settings = match &mut sound.sampled {
+            Some(sampled) => &mut sampled.settings,
+            None => &mut sound.synth,
+        };
+        settings.set(knob, value);
     }
 
-    pub(crate) fn voice(&self, track: usize) -> &VoiceSettings {
+    /// Puts a sample on a track. One that takes the place of another keeps its
+    /// knobs.
+    pub(crate) fn load(&mut self, track: usize, sample: Arc<Sample>) {
+        match &mut self.0[track].sampled {
+            Some(sampled) => sampled.sample = sample,
+            none => *none = Some(Sampled::new(sample)),
+        }
+    }
+
+    pub(crate) fn set_sampled(&mut self, track: usize, sampled: Option<Sampled>) {
+        self.0[track].sampled = sampled;
+    }
+
+    pub(crate) fn sound(&self, track: usize) -> &TrackSound {
         &self.0[track]
+    }
+
+    pub(crate) fn set_sound(&mut self, track: usize, sound: TrackSound) {
+        self.0[track] = sound;
+    }
+
+    pub(crate) fn synth(&self, track: usize) -> &VoiceSettings {
+        &self.0[track].synth
+    }
+
+    /// The knobs in use on a track.
+    pub(crate) fn voice(&self, track: usize) -> &VoiceSettings {
+        self.0[track].settings()
     }
 }

@@ -1,5 +1,5 @@
-use super::Sound;
 use super::dsp::{Decay, Filter, Noise, Square};
+use super::{Sound, Synth};
 use crate::kit::{Knob, VoiceSettings};
 
 pub(crate) type ClosedHat = Hat<18>;
@@ -26,7 +26,7 @@ impl<const RING: u32> Hat<RING> {
     const PHASES: [f64; 6] = [0.10, 0.60, 0.25, 0.75, 0.40, 0.90];
 }
 
-impl<const RING: u32> Sound for Hat<RING> {
+impl<const RING: u32> Synth for Hat<RING> {
     fn new(sample_rate: f64, noise: Noise) -> Self {
         Self {
             metal: std::array::from_fn(|i| {
@@ -38,7 +38,9 @@ impl<const RING: u32> Sound for Hat<RING> {
             loudness: Decay::new(1.0, Self::RING, sample_rate),
         }
     }
+}
 
+impl<const RING: u32> Sound for Hat<RING> {
     fn set_knobs(&mut self, knobs: &VoiceSettings, sample_rate: f64) {
         self.loudness
             .set_seconds(Self::RING * knobs.stretch(), sample_rate);

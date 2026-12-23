@@ -14,17 +14,18 @@ mod patterns;
 mod status;
 mod transport;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::text_edit::TextEditState;
-use eframe::egui::{self, Id, Key, Margin, Ui, Vec2, vec2};
-use runpukone_core::{Action, Autosave, Controller};
+use eframe::egui::{self, Id, Key, Margin, Rect, Ui, Vec2, vec2};
+use runpukone_core::{Action, Autosave, Controller, TRACKS};
 
 use crate::audio::AudioOutput;
 use crate::export::Exporter;
 use crate::files::{Files, Request, Surroundings};
 use crate::quit;
+use crate::samples::{self, SampleLoader};
 use effects::EFFECTS_HEIGHT;
 use grid::{PressedStep, StepValue};
 use keys::{MenuChoice, request_made, undo_keys_pressed};
@@ -48,9 +49,14 @@ pub struct App {
     output: AudioOutput,
     files: Files,
     exporter: Exporter,
+    loader: SampleLoader,
     title: String,
     /// The track whose knobs are shown.
     selected: usize,
+    /// Where each track was drawn last.
+    rows: [Rect; TRACKS],
+    /// The track that a file being dragged over the window would go to.
+    drop_target: Option<usize>,
     pressed: Option<PressedStep>,
     /// What dragging a step up or down sets.
     drag_sets: StepValue,
@@ -80,8 +86,11 @@ impl App {
             output,
             files: Files::new(autosave),
             exporter: Exporter::default(),
+            loader: SampleLoader::default(),
             title: String::new(),
             selected: 0,
+            rows: [Rect::NOTHING; TRACKS],
+            drop_target: None,
             pressed: None,
             drag_sets: StepValue::Velocity,
             typing: None,
@@ -145,6 +154,39 @@ impl App {
         if let Some(press) = &mut self.pressed {
             press.end();
         }
+    }
+
+    /// Loads a file dropped on a track, and shows which track that would be while
+    /// one is being dragged. Beside the tracks, it goes to the selected one.
+    fn take_drops(&mut self, ui: &Ui) {
+        let (dragging, dropped) = ui.input(|input| {
+            let dropped = input.raw.dropped_files.iter();
+            let paths: Vec<PathBuf> = dropped.map(|file| file.path().to_owned()).collect();
+            (!input.raw.hovered_files.is_empty(), paths)
+        });
+        self.drop_target = None;
+        if (!dragging && dropped.is_empty()) || self.is_asking() {
+            return;
+        }
+        let pointer = samples::pointer().map(|at| at / ui.ctx().zoom_factor());
+        let under = |row: &Rect| pointer.is_some_and(|at| row.y_range().contains(at.y));
+        let track = self.rows.iter().position(under).unwrap_or(self.selected);
+        if let Some(path) = dropped.first() {
+            self.selected = track;
+            samples::load(&mut self.controller, &mut self.files, track, path);
+            if dropped.len() > 1 {
+                self.notify(ui, "Only the first file was loaded".into());
+            }
+        } else {
+            self.drop_target = Some(track);
+            // Nothing else tells that the pointer has moved.
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Whether a question or a dialog is in front and the keys belong to it.
+    fn is_asking(&self) -> bool {
+        self.files.is_asking() || self.exporter.is_asking() || self.loader.is_asking()
     }
 
     fn follow_playback(&mut self) {
@@ -221,6 +263,14 @@ impl eframe::App for App {
         });
         self.exporter
             .follow_dialog(&self.controller, &self.files, ctx);
+        self.loader.follow_dialog(
+            &mut self.files,
+            &mut Surroundings {
+                controller: &mut self.controller,
+                ctx,
+                frame,
+            },
+        );
         let kept_open = self.files.keep_open(self.may_lose_work(ctx), ctx);
         if kept_open || quit::was_refused() {
             // Left to `ui`, where a number being typed can be taken into use.
@@ -233,12 +283,13 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.follow_playback();
         self.begin_edit(ui);
+        self.take_drops(ui);
         // Undos, redos and requests are taken out before the widgets are drawn,
         // but applied after they have handled what came before.
         let mut undos = undo_keys_pressed(ui);
         let mut request = std::mem::take(&mut self.asked_to_quit).then_some(Request::Quit);
         let was_asking = self.files.is_asking();
-        if self.files.is_asking() || self.exporter.is_asking() {
+        if self.is_asking() {
             undos.clear();
         } else {
             self.take_keys(ui);
@@ -279,6 +330,7 @@ impl eframe::App for App {
             };
             self.files.request(request, &mut around);
         }
+        self.loader.open_dialog(frame);
         if let Some(news) = self.exporter.take_news(&mut self.files) {
             self.notify(ui, news);
         }

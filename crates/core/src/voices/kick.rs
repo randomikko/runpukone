@@ -1,5 +1,5 @@
-use super::Sound;
 use super::dsp::{Decay, Noise, Sine};
+use super::{Sound, Synth};
 use crate::kit::{Knob, VoiceSettings};
 
 /// A sine that drops quickly in pitch and dies away.
@@ -23,7 +23,7 @@ impl Kick {
     const RING: f64 = 0.15;
 }
 
-impl Sound for Kick {
+impl Synth for Kick {
     fn new(sample_rate: f64, _noise: Noise) -> Self {
         Self {
             body: Sine::new(sample_rate),
@@ -35,7 +35,9 @@ impl Sound for Kick {
             drive: 0.0,
         }
     }
+}
 
+impl Sound for Kick {
     fn set_knobs(&mut self, knobs: &VoiceSettings, sample_rate: f64) {
         self.loudness
             .set_seconds(Self::RING * knobs.stretch(), sample_rate);

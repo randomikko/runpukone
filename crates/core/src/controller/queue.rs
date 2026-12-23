@@ -1,11 +1,24 @@
 //! Sending commands to the renderer.
 
+use std::sync::Arc;
+
 use super::Controller;
 use crate::messages::{COMMANDS, Command};
 
 impl Controller {
     /// Adds a command to those that [`Self::send_batch`] will send.
+    ///
+    /// The renderer must not free memory, so a sample sent to it is kept here
+    /// too, until [`Self::free_samples`].
     pub(super) fn send(&mut self, command: Command) {
+        if let Command::SetSound { to, .. } = &command
+            && let Some(sampled) = to.sampled()
+        {
+            let sample = &sampled.sample;
+            if !self.lent.iter().any(|lent| Arc::ptr_eq(lent, sample)) {
+                self.lent.push(sample.clone());
+            }
+        }
         self.batch.push(command);
     }
 
@@ -21,10 +34,16 @@ impl Controller {
 
     pub(super) fn send_waiting(&mut self) {
         while let Some(batch) = self.unsent.front() {
-            if self.commands.push_entire_slice(batch).is_err() {
+            let Ok(room) = self.commands.write_chunk_uninit(batch.len()) else {
                 return;
-            }
-            self.unsent.pop_front();
+            };
+            room.fill_from_iter(self.unsent.pop_front().into_iter().flatten());
         }
+    }
+
+    /// Frees the samples that nobody but [`Self::lent`] has any more. Nobody can
+    /// get them back after that, because there is nothing left to copy them from.
+    pub(super) fn free_samples(&mut self) {
+        self.lent.retain(|sample| Arc::strong_count(sample) > 1);
     }
 }

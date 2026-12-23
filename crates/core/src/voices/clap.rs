@@ -1,5 +1,5 @@
-use super::Sound;
 use super::dsp::{Decay, Filter, Noise};
+use super::{Sound, Synth};
 use crate::kit::{Knob, VoiceSettings};
 
 /// Bursts of filtered noise, one per hand, and a tail like a small room.
@@ -32,7 +32,7 @@ impl Clap {
     }
 }
 
-impl Sound for Clap {
+impl Synth for Clap {
     fn new(sample_rate: f64, noise: Noise) -> Self {
         Self {
             sample_rate,
@@ -47,7 +47,9 @@ impl Sound for Clap {
             hands_left: Self::HANDS - 1,
         }
     }
+}
 
+impl Sound for Clap {
     fn set_knobs(&mut self, knobs: &VoiceSettings, sample_rate: f64) {
         self.tail_seconds = Self::TAIL_RING * knobs.stretch();
         self.tail.set_seconds(self.tail_seconds, sample_rate);

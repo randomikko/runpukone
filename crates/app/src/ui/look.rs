@@ -155,6 +155,35 @@ pub fn draw_button(ui: &Ui, response: &Response, text: &str, lit: Lit) {
     draw_focus(ui, response, rect);
 }
 
+/// The triangle at the right end of a button that opens a menu.
+pub fn draw_menu_mark(ui: &Ui, button: &Response) {
+    let center = button.rect.right_center() - vec2(15.0, 0.0);
+    let corners = [vec2(-4.0, -2.0), vec2(4.0, -2.0), vec2(0.0, 3.0)];
+    ui.painter().add(egui::Shape::convex_polygon(
+        corners.map(|corner| center + corner).to_vec(),
+        TEXT,
+        Stroke::NONE,
+    ));
+}
+
+/// Writes on one line, cut short if it is wider than `width`. `left` is the
+/// middle of its left edge.
+pub fn draw_truncated(
+    ui: &Ui,
+    left: egui::Pos2,
+    width: f32,
+    text: &str,
+    size: f32,
+    color: Color32,
+) {
+    let font = FontId::proportional(size);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    let galley = ui.painter().layout_job(job);
+    let corner = left - vec2(0.0, galley.size().y / 2.0);
+    ui.painter().galley(corner, galley, color);
+}
+
 /// Shows which control the keyboard has been moved to with Tab.
 pub fn draw_focus(ui: &Ui, response: &Response, rect: Rect) {
     if response.has_focus() {

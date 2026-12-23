@@ -316,7 +316,7 @@ fn work_from_a_newer_version_is_left_for_that_version() {
     let file = recovery_files(folder.path()).remove(0);
     let newer = fs::read_to_string(&file)
         .unwrap()
-        .replace("\"version\": 1", "\"version\": 2");
+        .replace("\"version\": 1", "\"version\": 3");
     fs::write(&file, &newer).unwrap();
     let mut app = App::launch(folder.path());
     assert!(app.autosave.leftover().is_none() && app.autosave.take_lost().is_none());

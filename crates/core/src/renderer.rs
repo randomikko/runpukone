@@ -79,11 +79,11 @@ impl Renderer {
             commands,
             reports: Reports::new(reports),
             sequencer,
+            voices: Voices::new(sample_rate, &kit),
+            mixer: Mixer::new(sample_rate, &kit, &silencing),
             kit,
             silencing,
             effects,
-            voices: Voices::new(sample_rate, &kit),
-            mixer: Mixer::new(sample_rate, &kit, &silencing),
             send_effects: SendEffects::new(sample_rate, &effects, tempo),
             master: Master::new(sample_rate, &effects),
             frame: 0,
@@ -217,7 +217,12 @@ impl Renderer {
                 }
                 Command::SetKnob { track, knob, value } => {
                     self.kit.set(track, knob, value);
-                    self.voices.set_knobs(track, self.kit.voice(track));
+                    self.voices.set(track, self.kit.sound(track));
+                    self.update_mixer();
+                }
+                Command::SetSound { track, to } => {
+                    self.voices.set(track, &to);
+                    self.kit.set_sound(track, to);
                     self.update_mixer();
                 }
                 Command::SetMute { track, on } => {
