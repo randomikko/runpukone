@@ -8,10 +8,11 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak,
-    Rect, Response, Role, Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2, WidgetInfo,
-    epaint::text::VariationCoords, vec2,
+    self, Align2, Color32, CornerRadius, FontDefinitions, FontFamily, FontId, Rect, Response, Role,
+    Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2, WidgetInfo, vec2,
 };
+
+use crate::platform;
 
 pub const PANEL: Color32 = Color32::from_rgb(0x13, 0x14, 0x17);
 /// What groups of knobs, menus and messages lie on.
@@ -32,10 +33,6 @@ pub const ACCENT_DIM: Color32 = Color32::from_rgb(0x6e, 0x36, 0x1e);
 pub const CORNERS: f32 = 4.0;
 /// The space between things that belong together.
 pub const GAP: f32 = 6.0;
-
-/// The Mac's own font, which is drawn heavier than egui's and so reads better
-/// when it is small.
-const FONT_FILE: &str = "/System/Library/Fonts/SFNS.ttf";
 
 /// Sets up the fonts and the look of egui's own widgets.
 pub fn apply(ctx: &egui::Context) {
@@ -77,24 +74,17 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// egui's own fonts, with the Mac's in front of them if it is where it should
-/// be.
+/// egui's own fonts, with the system's in front of them if it is found.
 fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let mut strong = fonts.families[&FontFamily::Proportional].clone();
-    if let Ok(font) = std::fs::read(FONT_FILE) {
-        // It is needed for as long as the app runs, in two weights.
-        let font: &'static [u8] = font.leak();
+    if let Some([regular_font, strong_font]) = platform::fonts() {
         let regular = fonts.families.entry(FontFamily::Proportional).or_default();
-        for (name, weight, family) in [("Mac", 450.0, regular), ("Mac strong", 650.0, &mut strong)]
-        {
-            let tweak = FontTweak {
-                // The optical size is the one for small text.
-                coords: VariationCoords::new([(b"wght", weight), (b"opsz", 17.0)]),
-                ..FontTweak::default()
-            };
-            let data = FontData::from_static(font).tweak(tweak);
-            fonts.font_data.insert(name.into(), Arc::new(data));
+        for (name, font, family) in [
+            ("System", regular_font, regular),
+            ("System strong", strong_font, &mut strong),
+        ] {
+            fonts.font_data.insert(name.into(), Arc::new(font));
             family.insert(0, name.into());
         }
     }

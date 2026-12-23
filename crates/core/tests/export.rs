@@ -8,7 +8,6 @@ use runpukone_core::{
     Project, SampleFormat, Sends, WhichFiles,
 };
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -671,7 +670,7 @@ fn an_export_that_fails_says_why_and_leaves_nothing() {
 
     let locked = folder.path().join("locked");
     fs::create_dir(&locked).unwrap();
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    lock(&locked);
     let denied = "Runpukone isn't allowed to write to that folder.";
     assert_eq!(message(&beat, &locked), [denied; 2]);
 

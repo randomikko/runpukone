@@ -4,6 +4,8 @@
 pub mod app;
 
 use runpukone_core::{Action, Controller, Hit, Renderer, new_core_with_seed};
+use std::fs;
+use std::path::Path;
 
 // Tracks, in the order given in the spec.
 pub const KICK: usize = 0;
@@ -126,4 +128,56 @@ pub fn biggest_jump(audio: &[f64]) -> f64 {
     audio
         .windows(2)
         .fold(0.0, |jump, w| (w[1] - w[0]).abs().max(jump))
+}
+
+/// Lets nothing be added to a folder, or a file be changed.
+#[cfg(unix)]
+pub fn lock(path: &Path) {
+    change_mode(path, |mode| mode & !0o222);
+}
+
+#[cfg(unix)]
+pub fn unlock(path: &Path) {
+    change_mode(path, |mode| mode | 0o200);
+}
+
+#[cfg(unix)]
+fn change_mode(path: &Path, change: fn(u32) -> u32) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(path).unwrap().permissions().mode();
+    fs::set_permissions(path, fs::Permissions::from_mode(change(mode))).unwrap();
+}
+
+/// Lets nothing be added to a folder, or a file be changed.
+#[cfg(windows)]
+pub fn lock(path: &Path) {
+    match path.is_dir() {
+        // Everyone is denied adding files and folders.
+        true => icacls(path, &["/deny", "*S-1-1-0:(WD,AD)"]),
+        false => set_readonly(path, true),
+    }
+}
+
+#[cfg(windows)]
+pub fn unlock(path: &Path) {
+    match path.is_dir() {
+        true => icacls(path, &["/remove:d", "*S-1-1-0"]),
+        false => set_readonly(path, false),
+    }
+}
+
+/// Windows ignores the read-only attribute of a folder, so its access list has
+/// to be changed.
+#[cfg(windows)]
+fn icacls(path: &Path, change: &[&str]) {
+    let mut icacls = std::process::Command::new("icacls");
+    let output = icacls.arg(path).args(change).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[cfg(windows)]
+fn set_readonly(path: &Path, readonly: bool) {
+    let mut permissions = fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(readonly);
+    fs::set_permissions(path, permissions).unwrap();
 }

@@ -1,6 +1,6 @@
 //! What the keys do.
 
-use eframe::egui::{self, Key, Response, Ui};
+use eframe::egui::{self, Key, Modifiers, Response, Ui};
 use runpukone_core::{Action, TRACK_NAMES, TRACKS};
 
 use super::App;
@@ -87,7 +87,7 @@ fn space_pressed(ui: &Ui) -> bool {
 pub(super) struct FileCommand {
     pub name: &'static str,
     pub key: Key,
-    /// Whether Shift is held as well as Cmd.
+    /// Whether Shift is held as well as Cmd, or Ctrl on Windows.
     pub shift: bool,
     pub choice: MenuChoice,
 }
@@ -150,6 +150,13 @@ fn command_of(key: Key, shift: bool) -> Option<MenuChoice> {
     command.map(|command| command.choice)
 }
 
+/// Whether Cmd is held on the Mac, or Ctrl on Windows, and nothing else but
+/// Shift. On Windows, egui reports Ctrl as both `command` and `ctrl`.
+fn is_shortcut(modifiers: &Modifiers) -> bool {
+    let other_ctrl = cfg!(target_os = "macos") && modifiers.ctrl;
+    modifiers.command && !other_ctrl && !modifiers.alt
+}
+
 /// What a shortcut that has just been pressed asks for.
 pub(super) fn request_made(ui: &Ui) -> Option<Request> {
     ui.input(|input| {
@@ -160,12 +167,10 @@ pub(super) fn request_made(ui: &Ui) -> Option<Request> {
                 repeat: false,
                 modifiers,
                 ..
-            } if modifiers.command && !modifiers.ctrl && !modifiers.alt => {
-                match command_of(*key, modifiers.shift) {
-                    Some(MenuChoice::Request(request)) => Some(request),
-                    _ => None,
-                }
-            }
+            } if is_shortcut(modifiers) => match command_of(*key, modifiers.shift) {
+                Some(MenuChoice::Request(request)) => Some(request),
+                _ => None,
+            },
             _ => None,
         })
     })

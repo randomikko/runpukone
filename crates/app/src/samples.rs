@@ -4,9 +4,6 @@
 use std::path::Path;
 use std::task::Poll;
 
-use eframe::egui::{Pos2, pos2};
-use objc2::MainThreadMarker;
-use objc2_app_kit::NSApplication;
 use runpukone_core::{Action, Controller};
 
 use crate::dialogs::{self, Choice};
@@ -87,16 +84,4 @@ pub fn load(controller: &mut Controller, files: &mut Files, track: usize, path: 
             files.tell(title, error.to_string());
         }
     }
-}
-
-/// Where the pointer is in the window, in points. Asked from the Mac, because
-/// egui isn't told while files are being dragged from another app.
-pub fn pointer() -> Option<Pos2> {
-    let app = NSApplication::sharedApplication(MainThreadMarker::new()?);
-    let mut windows = app.windows().into_iter();
-    let window = windows.find(|window| window.isVisible() && window.canBecomeMainWindow())?;
-    let height = window.contentView()?.frame().size.height;
-    // Counted from the bottom.
-    let at = window.mouseLocationOutsideOfEventStream();
-    Some(pos2(at.x as f32, (height - at.y) as f32))
 }

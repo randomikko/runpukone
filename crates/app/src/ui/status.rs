@@ -107,7 +107,7 @@ impl App {
                 if line == 0 && dropouts > 0 {
                     let text = RichText::new(format!("Dropouts: {dropouts}")).color(TEXT);
                     ui.label(text).on_hover_text(
-                        "How many times the Mac has reported that audio arrived late, \
+                        "How many times the system has reported that audio arrived late, \
                          which can be heard as a click or a gap.",
                     );
                 }

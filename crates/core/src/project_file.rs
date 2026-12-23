@@ -9,6 +9,7 @@ use std::fmt::{self, Display};
 use std::fs;
 use std::io::{self, Write};
 use std::ops::RangeInclusive;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
@@ -221,10 +222,12 @@ pub(crate) fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
         return Err(io::Error::new(denied, "the file is locked"));
     }
     let folder = path.parent().filter(|path| !path.as_os_str().is_empty());
-    let mut file = tempfile::Builder::new()
-        .prefix(".runpukone-")
-        .permissions(fs::Permissions::from_mode(0o666))
-        .tempfile_in(folder.unwrap_or(Path::new(".")))?;
+    let mut file = tempfile::Builder::new();
+    file.prefix(".runpukone-");
+    // Elsewhere the folder decides who may use the file.
+    #[cfg(unix)]
+    file.permissions(fs::Permissions::from_mode(0o666));
+    let mut file = file.tempfile_in(folder.unwrap_or(Path::new(".")))?;
     file.write_all(contents)?;
     if let Some(permissions) = old_permissions {
         file.as_file().set_permissions(permissions)?;

@@ -7,8 +7,9 @@
 
 use std::error::Error;
 use std::fmt;
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File};
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -269,10 +270,12 @@ impl<F: Fn()> Job<F> {
         self.settings.check_length(self.project.tempo)?;
         let title = format!("{} pattern {}", self.name, self.settings.pattern + 1);
         // Removed with all that is in it, unless it is moved away.
-        let unfinished = tempfile::Builder::new()
-            .prefix(".runpukone-unfinished-")
-            .permissions(Permissions::from_mode(0o777))
-            .tempdir_in(&self.folder)?;
+        let mut unfinished = tempfile::Builder::new();
+        unfinished.prefix(".runpukone-unfinished-");
+        // Elsewhere the folder around it decides who may use it.
+        #[cfg(unix)]
+        unfinished.permissions(fs::Permissions::from_mode(0o777));
+        let unfinished = unfinished.tempdir_in(&self.folder)?;
         match self.settings.files {
             WhichFiles::Mix => {
                 let file = unfinished.path().join("mix.wav");
@@ -516,7 +519,7 @@ fn decibels_over(peak: f64) -> f64 {
 
 /// Makes a name safe to use for a file, with room for what is added to it.
 fn file_name(name: &str) -> String {
-    /// In bytes. The Mac allows 255.
+    /// In bytes. The Mac allows 255, and Windows allows at least that much.
     const LONGEST: usize = 200;
     let safe = |c: char| {
         if c.is_control() || "/:".contains(c) {

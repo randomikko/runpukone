@@ -1,12 +1,11 @@
 //! Saving, opening and starting projects.
 
 mod common;
-use common::{KICK, Rig, SNARE};
+use common::{KICK, Rig, SNARE, lock, unlock};
 use runpukone_core::Action::*;
 use runpukone_core::{Delay, Knob, NoteLength, PATTERNS, Pattern, Project, Reverb, Sends};
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
@@ -540,14 +539,11 @@ fn a_failed_save_leaves_the_old_file_and_the_changes_unsaved() {
     let old = fs::read(&path).unwrap();
     rig.act(SetTempo(99.0));
 
-    let set_mode = |path: &Path, mode| {
-        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
-    };
     // A folder that no file can be added to, and a file that is locked.
-    for (locked, mode, open_mode) in [(folder.path(), 0o555, 0o755), (&path, 0o444, 0o644)] {
-        set_mode(locked, mode);
+    for locked in [folder.path(), &path] {
+        lock(locked);
         let result = rig.controller.save(&path);
-        set_mode(locked, open_mode);
+        unlock(locked);
         assert!(result.is_err());
         assert!(rig.controller.has_unsaved_changes());
         assert_eq!(fs::read(&path).unwrap(), old);
@@ -559,8 +555,10 @@ fn a_failed_save_leaves_the_old_file_and_the_changes_unsaved() {
     assert!(rig.controller.has_unsaved_changes());
 }
 
+#[cfg(unix)]
 #[test]
 fn saving_keeps_the_permissions_of_the_file_and_follows_links() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
     let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
     let (folder, path) = new_file();
     let mut rig = Rig::new(48_000.0);

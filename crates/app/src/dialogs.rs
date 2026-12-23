@@ -1,4 +1,4 @@
-//! The Mac's own dialogs for choosing files. They open as sheets on the window,
+//! The system's own dialogs for choosing files. They open on top of the window,
 //! which goes on drawing behind them.
 
 use std::path::PathBuf;

@@ -9,6 +9,7 @@ use runpukone_core::{Autosave, Controller};
 
 use crate::dialogs::{self, Choice};
 use crate::modal;
+use crate::platform::SAVE_AS_KEYS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
@@ -240,7 +241,7 @@ impl Files {
                 self.message = Some(Message::Notice {
                     title: format!("“{}” can't be saved", name_of(&path)),
                     details: format!(
-                        "{error}.\nPress Shift+Cmd+S to save the project somewhere else."
+                        "{error}.\nPress {SAVE_AS_KEYS} to save the project somewhere else."
                     ),
                 });
             }

@@ -1,6 +1,6 @@
 # Runpukone
 
-A standalone drum machine for Apple Silicon Macs, written in Rust. It has a 16-step grid, 8 synthesized drum voices and 16 patterns you can switch between live.
+A standalone drum machine for Apple Silicon Macs and Windows, written in Rust. It has a 16-step grid, 8 synthesized drum voices and 16 patterns you can switch between live.
 
 ![The Runpukone window playing the demo beat](docs/screenshot.png)
 
@@ -21,9 +21,10 @@ I made it to have something quicker than a DAW for sketching a beat, and to lear
 
 ## Download
 
-Get the zip from [Releases](https://github.com/randomikko/runpukone/releases/latest), unzip it and move `Runpukone.app` to Applications. You need an Apple Silicon Mac.
+Get it from [Releases](https://github.com/randomikko/runpukone/releases/latest).
 
-The app isn't notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to System Settings > Privacy & Security and choose Open Anyway.
+- **Mac (Apple Silicon):** unzip it and move `Runpukone.app` to Applications. The app isn't notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to System Settings > Privacy & Security and choose Open Anyway.
+- **Windows (64-bit):** there is nothing to install, just run the `.exe`. It isn't signed, so Windows may warn about it. Choose More info > Run anyway.
 
 ## Build and run
 
@@ -40,6 +41,8 @@ You can move `Runpukone.app` to Applications. It is signed only for the Mac it w
 
 To run it without building the app, use `cargo run --release`.
 
+On Windows, `cargo build --release` makes `target\release\runpukone.exe`. You need Rust 1.96 or later and the C++ tools from Visual Studio.
+
 ## Keys
 
 | Key | What it does |
@@ -51,6 +54,8 @@ To run it without building the app, use `cargo run --release`.
 | Cmd+N, Cmd+O | New, open |
 | Cmd+S, Shift+Cmd+S | Save, save as |
 | Cmd+Z, Shift+Cmd+Z | Undo, redo |
+
+On Windows, use Ctrl instead of Cmd.
 
 Click a step to turn it on or off, and drag it up or down to set its value. Double-click a knob to reset it.
 
@@ -80,4 +85,4 @@ The reasons for the larger decisions are in [`docs/adr`](docs/adr), and the proj
 
 ## Not included
 
-There is no MIDI, plugin version or song arranger, and it doesn't run on Intel Macs, Windows or Linux. Double-clicking a `.runpukone` project in Finder doesn't open it yet, so use File > Open.
+There is no MIDI, plugin version or song arranger, and it doesn't run on Intel Macs or Linux. Double-clicking a `.runpukone` project in Finder or Explorer doesn't open it yet, so use File > Open.

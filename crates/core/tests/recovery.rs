@@ -1,7 +1,8 @@
 //! Autosave, and getting unsaved work back after a crash.
 
 mod common;
-use common::app::{App, recovery_files, set_mode};
+use common::app::{App, recovery_files};
+use common::{lock, unlock};
 use runpukone_core::Action::*;
 use runpukone_core::{PATTERNS, Project};
 use std::fs;
@@ -366,23 +367,23 @@ fn work_older_than_the_users_file_says_so() {
 #[test]
 fn a_copy_that_cannot_be_written_is_reported_and_tried_again() {
     let folder = tempfile::tempdir().unwrap();
-    set_mode(folder.path(), 0o555);
+    lock(folder.path());
     let mut app = App::launch(folder.path());
     assert_eq!(app.autosave.problem(), None, "nothing to write yet");
     app.act(SetTempo(99.0));
     app.wait_for_change();
     assert!(app.autosave.problem().is_some());
-    set_mode(folder.path(), 0o755);
+    unlock(folder.path());
     // Without any further changes.
     app.wait_for_change();
     assert_eq!(app.autosave.problem(), None);
 
     // The previous copy stays if the next one can't be written.
-    set_mode(folder.path(), 0o555);
+    lock(folder.path());
     app.act(SetTempo(98.0));
     app.wait_for_change();
     assert!(app.autosave.problem().is_some());
     app.crash();
-    set_mode(folder.path(), 0o755);
+    unlock(folder.path());
     assert_eq!(offered(folder.path()), Some(99.0));
 }

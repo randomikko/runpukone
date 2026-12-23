@@ -1,0 +1,4 @@
+# So that the Windows program runs without Microsoft's Visual C++ runtime, which
+# isn't on every computer.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

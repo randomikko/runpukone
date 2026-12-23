@@ -8,14 +8,12 @@
 mod common;
 use common::app::App;
 use runpukone_core::Action::*;
-use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, ExitStatus};
 
 #[test]
 fn work_survives_when_the_app_is_killed() {
     const FOLDER: &str = "RUNPUKONE_TEST_FOLDER";
-    const SIGABRT: i32 = 6;
     if let Some(folder) = std::env::var_os(FOLDER) {
         // This is the app that is about to die.
         let folder = Path::new(&folder);
@@ -33,8 +31,22 @@ fn work_survives_when_the_app_is_killed() {
         .unwrap()
         .status;
     // And not by a panic, after which autosave still gets to finish.
-    assert_eq!(status.signal(), Some(SIGABRT));
+    assert!(was_aborted(status), "{status}");
     let mut app = App::launch(folder.path());
     app.restore();
     assert_eq!(app.project().tempo, 98.0);
+}
+
+#[cfg(unix)]
+fn was_aborted(status: ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    const SIGABRT: i32 = 6;
+    status.signal() == Some(SIGABRT)
+}
+
+#[cfg(windows)]
+fn was_aborted(status: ExitStatus) -> bool {
+    /// What Windows gives for any program that ends itself at once.
+    const STATUS_STACK_BUFFER_OVERRUN: u32 = 0xC000_0409;
+    status.code() == Some(STATUS_STACK_BUFFER_OVERRUN.cast_signed())
 }

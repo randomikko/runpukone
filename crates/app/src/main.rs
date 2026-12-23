@@ -1,10 +1,12 @@
+// Without this, Windows would open a console beside the window.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod audio;
 mod dialogs;
 mod export;
 mod files;
 mod modal;
-mod motion;
-mod quit;
+mod platform;
 mod samples;
 mod ui;
 
@@ -14,7 +16,8 @@ use eframe::egui;
 
 fn main() -> eframe::Result {
     let recovery_folder = recovery_folder();
-    // `Runpukone.app` has the same one. This is for running without it.
+    // The Mac app has the same one. This is for Windows, and for running without
+    // the app.
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../icon.png"))
         .expect("the icon is a PNG file");
     let options = eframe::NativeOptions {
@@ -37,6 +40,5 @@ fn recovery_folder() -> PathBuf {
     if let Some(folder) = std::env::var_os("RUNPUKONE_RECOVERY_FOLDER") {
         return folder.into();
     }
-    let home = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
-    home.join("Library/Application Support/Runpukone/Recovery")
+    platform::data_folder().join("Runpukone").join("Recovery")
 }

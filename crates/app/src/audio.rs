@@ -1,4 +1,4 @@
-//! Passes the core's audio to the Mac's default output, and follows it when it
+//! Passes the core's audio to the system's default output, and follows it when it
 //! changes.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -96,7 +96,7 @@ impl AudioOutput {
         self.shared.problem.lock().unwrap().clone()
     }
 
-    /// How many times the Mac has reported that audio arrived late.
+    /// How many times the system has reported that audio arrived late.
     pub fn dropouts(&self) -> u32 {
         self.shared.dropouts.load(Ordering::Relaxed)
     }

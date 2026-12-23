@@ -1,6 +1,6 @@
 # Runpukone
 
-A standalone drum machine for the Mac: a step sequencer that plays synthesized drums.
+A standalone drum machine for Mac and Windows: a step sequencer that plays synthesized drums.
 
 ## Language
 

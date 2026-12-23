@@ -1,10 +1,10 @@
 //! The recovery files of every copy of the app that is running or has crashed.
 //!
 //! Each copy has a numbered slot in the same folder: a recovery file, and a
-//! lock file that is held for as long as the copy runs. The Mac lets go of the
-//! lock however the copy ends, so a recovery file that nobody holds was left by
-//! a crash. Lock files stay, because deleting one that another copy is just
-//! opening would let two copies hold the same slot.
+//! lock file that is held for as long as the copy runs. The system lets go
+//! of the lock however the copy ends, so a recovery file that nobody holds was
+//! left by a crash. Lock files stay, because deleting one that another copy is
+//! just opening would let two copies hold the same slot.
 
 use std::fs::{self, File, TryLockError};
 use std::io;

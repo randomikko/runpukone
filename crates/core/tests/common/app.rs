@@ -1,9 +1,8 @@
 //! The app without its window, for the tests of autosave.
 
-use super::Rig;
+use super::{Rig, lock, unlock};
 use runpukone_core::{Action, Autosave, Project};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -74,10 +73,10 @@ impl App {
     /// Autosave tells only about problems, so it is given one that then goes
     /// away: once that is told, the copy has been written.
     pub fn act_and_wait_for_copy(&mut self, action: Action) {
-        set_mode(&self.folder, 0o555);
+        lock(&self.folder);
         self.act(action).wait_for_change();
         assert!(self.autosave.problem().is_some());
-        set_mode(&self.folder, 0o755);
+        unlock(&self.folder);
         self.wait_for_change();
         assert_eq!(self.autosave.problem(), None);
     }
@@ -96,8 +95,4 @@ pub fn recovery_files(folder: &Path) -> Vec<PathBuf> {
     paths
         .filter(|path| path.extension().is_some_and(|end| end == "recovery"))
         .collect()
-}
-
-pub fn set_mode(folder: &Path, mode: u32) {
-    fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
 }

@@ -15,7 +15,7 @@ use super::look::{
     ACCENT, ACCENT_DIM, CONTROL, CORNERS, Choice, GAP, LIGHT, Lit, PANEL, TEXT, TEXT_DIM, choose,
     draw_button, draw_focus, draw_truncated, strong,
 };
-use crate::motion;
+use crate::platform;
 
 /// A step that is off. Beats 2 and 4 are a little lighter, so the bar can be
 /// read at a glance.
@@ -68,7 +68,7 @@ impl App {
     pub(super) fn grid(&mut self, ui: &mut Ui, height: f32) {
         ui.spacing_mut().item_spacing.y = ROW_GAP;
         header(ui);
-        let lights = !motion::is_reduced();
+        let lights = !platform::is_motion_reduced();
         let rows = height - HEADER_HEIGHT - ROW_GAP * TRACKS as f32;
         let row = (rows / TRACKS as f32).floor().clamp(32.0, 64.0);
         for track in 0..TRACKS {

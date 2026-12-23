@@ -24,7 +24,7 @@ use runpukone_core::{Action, Autosave, Controller, TRACKS};
 use crate::audio::AudioOutput;
 use crate::export::Exporter;
 use crate::files::{Files, Request, Surroundings};
-use crate::quit;
+use crate::platform::{self, quit};
 use crate::samples::{self, SampleLoader};
 use effects::EFFECTS_HEIGHT;
 use grid::{PressedStep, StepValue};
@@ -73,6 +73,7 @@ impl App {
     /// Copies of unsaved work are kept in `recovery_folder`.
     pub fn new(ctx: &egui::Context, recovery_folder: &Path) -> Self {
         look::apply(ctx);
+        platform::fit_to_screen(ctx, WINDOW_SIZE);
         let repaint = ctx.clone();
         let (output, mut controller) = AudioOutput::start(move || repaint.request_repaint());
         controller.load_demo();
@@ -168,7 +169,7 @@ impl App {
         if (!dragging && dropped.is_empty()) || self.is_asking() {
             return;
         }
-        let pointer = samples::pointer().map(|at| at / ui.ctx().zoom_factor());
+        let pointer = platform::pointer(ui.ctx());
         let under = |row: &Rect| pointer.is_some_and(|at| row.y_range().contains(at.y));
         let track = self.rows.iter().position(under).unwrap_or(self.selected);
         if let Some(path) = dropped.first() {
@@ -194,7 +195,7 @@ impl App {
         self.controller.take_hits();
     }
 
-    /// Has unsaved changes copied, tells the Mac about them and shows them in the
+    /// Has unsaved changes copied, tells the system about them and shows them in the
     /// window's title.
     fn follow_changes(&mut self, ctx: &egui::Context) {
         self.files.autosave(&self.controller);
