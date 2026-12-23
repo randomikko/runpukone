@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, FontData, Pos2, Vec2, ViewportCommand, pos2, vec2};
 use windows_sys::Win32::Foundation::{POINT, RECT};
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, SPI_GETCLIENTAREAANIMATION, SPI_GETWORKAREA, SystemParametersInfoW,
+    GUI_INMOVESIZE, GUITHREADINFO, GetCursorPos, GetGUIThreadInfo, SPI_GETCLIENTAREAANIMATION,
+    SPI_GETWORKAREA, SystemParametersInfoW,
 };
 use windows_sys::core::BOOL;
 
@@ -78,6 +80,20 @@ pub fn is_motion_reduced() -> bool {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut animated).cast(), 0)
     };
     known != 0 && animated == 0
+}
+
+/// Whether the user is moving or resizing the window. Windows then runs a loop of
+/// its own on this thread, and the window follows the pointer only in between
+/// frames. Drawing all the time makes it lag behind:
+/// <https://github.com/rust-windowing/winit/issues/4708>.
+pub fn is_window_moving() -> bool {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: It only writes to `info`, whose size is set.
+    let known = unsafe { GetGUIThreadInfo(GetCurrentThreadId(), &raw mut info) };
+    known != 0 && info.flags & GUI_INMOVESIZE != 0
 }
 
 /// Closing the window, also from the taskbar, reaches the app through egui. When
