@@ -57,5 +57,8 @@ pub fn is_motion_reduced() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
+/// The Mac has only one graphics card.
+pub fn choose_graphics(_options: &mut eframe::NativeOptions) {}
+
 /// The Mac needs no help with moving the window.
 pub fn move_smoothly(_window: &eframe::CreationContext) {}

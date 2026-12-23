@@ -2,9 +2,12 @@
 
 use std::path::{Path, PathBuf};
 use std::ptr::null;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use eframe::egui::{self, FontData, Pos2, Vec2, ViewportCommand, pos2, vec2};
+use eframe::egui_wgpu::WgpuSetup;
+use eframe::wgpu::Adapter;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{RDW_INTERNALPAINT, RedrawWindow};
@@ -84,6 +87,20 @@ pub fn is_motion_reduced() -> bool {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut animated).cast(), 0)
     };
     known != 0 && animated == 0
+}
+
+/// Draws with the graphics card that the main screen is connected to, which
+/// Windows lists first. egui would look for the fastest one, and for that open
+/// all of them a second time.
+pub fn choose_graphics(options: &mut eframe::NativeOptions) {
+    let WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup else {
+        return;
+    };
+    setup.native_adapter_selector = Some(Arc::new(|cards, surface| {
+        let usable = |card: &&Adapter| surface.is_none_or(|it| card.is_surface_supported(it));
+        let card = cards.iter().find(usable).cloned();
+        card.ok_or("no graphics card can draw the window".into())
+    }));
 }
 
 /// Stops drawing while the user moves the window. Windows then runs a loop of its

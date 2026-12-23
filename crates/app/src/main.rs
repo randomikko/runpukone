@@ -21,13 +21,14 @@ fn main() -> eframe::Result {
     // the app.
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../icon.png"))
         .expect("the icon is a PNG file");
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(ui::WINDOW_SIZE)
             .with_min_inner_size(ui::WINDOW_SIZE)
             .with_icon(icon),
         ..Default::default()
     };
+    platform::choose_graphics(&mut options);
     eframe::run_native(
         "Runpukone",
         options,

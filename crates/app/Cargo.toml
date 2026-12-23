@@ -7,13 +7,13 @@ publish.workspace = true
 [dependencies]
 runpukone-core = { path = "../core" }
 cpal = "0.18"
-eframe = "0.38"
 rfd = { version = "0.17", default-features = false }
 rtrb = "0.4"
 # With the system's own encryption, which needs no C code to be compiled.
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+eframe = "0.38"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSAccessibility",
@@ -25,6 +25,17 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
 ] }
 
 [target.'cfg(windows)'.dependencies]
+# Draws with DirectX 12 only. Loading Vulkan and OpenGL too takes time at every
+# start.
+eframe = { version = "0.38", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "links",
+    "system_fonts",
+    "wgpu_no_default_features",
+] }
+wgpu = { version = "30", default-features = false, features = ["dx12"] }
 raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
