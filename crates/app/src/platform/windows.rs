@@ -11,8 +11,8 @@ use windows_sys::Win32::Graphics::Gdi::{RDW_INTERNALPAINT, RedrawWindow};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GetCursorPos, SC_MOVE, SPI_GETCLIENTAREAANIMATION, SPI_GETWORKAREA,
-    SystemParametersInfoW, WM_PAINT, WM_SYSCOMMAND,
+    DefWindowProcW, GetCursorPos, HTCAPTION, SC_MOVE, SPI_GETCLIENTAREAANIMATION, SPI_GETWORKAREA,
+    SystemParametersInfoW, WM_NCLBUTTONDOWN, WM_PAINT, WM_SYSCOMMAND,
 };
 use windows_sys::core::BOOL;
 
@@ -113,14 +113,21 @@ unsafe extern "system" fn watch_moves(
     static MOVING: AtomicBool = AtomicBool::new(false);
     /// The lowest bits of a command are for Windows' own use.
     const COMMAND: WPARAM = 0xfff0;
+    // Pressing the title bar leads to the command to move, which can also come from
+    // the window's menu.
+    let moves = match message {
+        WM_NCLBUTTONDOWN => wparam == HTCAPTION as WPARAM,
+        WM_SYSCOMMAND => wparam & COMMAND == SC_MOVE as WPARAM,
+        _ => false,
+    };
     // SAFETY: The arguments are passed on as they came.
     unsafe {
         match message {
             // This returns once the window has been let go.
-            WM_SYSCOMMAND if wparam & COMMAND == SC_MOVE as WPARAM => {
-                MOVING.store(true, Relaxed);
+            _ if moves => {
+                let moving = MOVING.swap(true, Relaxed);
                 let result = DefSubclassProc(window, message, wparam, lparam);
-                MOVING.store(false, Relaxed);
+                MOVING.store(moving, Relaxed);
                 // The frames that were asked for meanwhile, as one.
                 RedrawWindow(window, null(), std::ptr::null_mut(), RDW_INTERNALPAINT);
                 result
