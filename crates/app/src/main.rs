@@ -31,7 +31,10 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Runpukone",
         options,
-        Box::new(move |cc| Ok(Box::new(ui::App::new(&cc.egui_ctx, &recovery_folder)))),
+        Box::new(move |cc| {
+            platform::move_smoothly(cc);
+            Ok(Box::new(ui::App::new(&cc.egui_ctx, &recovery_folder)))
+        }),
     )
 }
 

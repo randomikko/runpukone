@@ -57,8 +57,5 @@ pub fn is_motion_reduced() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
-/// Whether drawing all the time would make the window lag behind the pointer that
-/// moves it. That is a problem on Windows, not here.
-pub fn is_window_moving() -> bool {
-    false
-}
+/// The Mac needs no help with moving the window.
+pub fn move_smoothly(_window: &eframe::CreationContext) {}

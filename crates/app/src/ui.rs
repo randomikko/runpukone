@@ -38,9 +38,6 @@ use status::{FOOTER_HEIGHT, Notice};
 pub const WINDOW_SIZE: Vec2 = vec2(960.0, 738.0);
 /// The shortest time between two copies of unsaved work.
 const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(2);
-/// The shortest time between two frames during playback while the window is being
-/// moved, if drawing gets in the way of that.
-const MOVING_INTERVAL: Duration = Duration::from_millis(33);
 const MARGIN: Margin = Margin {
     left: 20,
     right: 20,
@@ -373,11 +370,7 @@ impl eframe::App for App {
         self.end_edit(ui);
         self.follow_changes(ui.ctx());
         if self.controller.state().playing {
-            if platform::is_window_moving() {
-                ui.ctx().request_repaint_after(MOVING_INTERVAL);
-            } else {
-                ui.ctx().request_repaint();
-            }
+            ui.ctx().request_repaint();
         }
     }
 

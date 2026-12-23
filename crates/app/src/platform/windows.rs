@@ -1,14 +1,18 @@
 //! What is particular to Windows.
 
 use std::path::{Path, PathBuf};
+use std::ptr::null;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use eframe::egui::{self, FontData, Pos2, Vec2, ViewportCommand, pos2, vec2};
-use windows_sys::Win32::Foundation::{POINT, RECT};
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{RDW_INTERNALPAINT, RedrawWindow};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GUI_INMOVESIZE, GUITHREADINFO, GetCursorPos, GetGUIThreadInfo, SPI_GETCLIENTAREAANIMATION,
-    SPI_GETWORKAREA, SystemParametersInfoW,
+    DefWindowProcW, GetCursorPos, SC_MOVE, SPI_GETCLIENTAREAANIMATION, SPI_GETWORKAREA,
+    SystemParametersInfoW, WM_PAINT, WM_SYSCOMMAND,
 };
 use windows_sys::core::BOOL;
 
@@ -82,18 +86,50 @@ pub fn is_motion_reduced() -> bool {
     known != 0 && animated == 0
 }
 
-/// Whether the user is moving or resizing the window. Windows then runs a loop of
-/// its own on this thread, and the window follows the pointer only in between
-/// frames. Drawing all the time makes it lag behind:
-/// <https://github.com/rust-windowing/winit/issues/4708>.
-pub fn is_window_moving() -> bool {
-    let mut info = GUITHREADINFO {
-        cbSize: size_of::<GUITHREADINFO>() as u32,
-        ..Default::default()
+/// Stops drawing while the user moves the window. Windows then runs a loop of its
+/// own on this thread, and the window follows the pointer only in between frames,
+/// so it would lag behind: <https://github.com/rust-windowing/winit/issues/4708>.
+/// Asking egui for fewer frames isn't enough, as each movement of the mouse makes
+/// it draw one.
+pub fn move_smoothly(window: &impl HasWindowHandle) {
+    let Ok(RawWindowHandle::Win32(window)) = window.window_handle().map(|handle| handle.as_raw())
+    else {
+        return;
     };
-    // SAFETY: It only writes to `info`, whose size is set.
-    let known = unsafe { GetGUIThreadInfo(GetCurrentThreadId(), &raw mut info) };
-    known != 0 && info.flags & GUI_INMOVESIZE != 0
+    // SAFETY: The window is there, and belongs to this thread. If this fails, the
+    // window only lags.
+    unsafe { SetWindowSubclass(window.hwnd.get() as HWND, Some(watch_moves), 1, 0) };
+}
+
+/// Gets the window's messages before winit does.
+unsafe extern "system" fn watch_moves(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    static MOVING: AtomicBool = AtomicBool::new(false);
+    /// The lowest bits of a command are for Windows' own use.
+    const COMMAND: WPARAM = 0xfff0;
+    // SAFETY: The arguments are passed on as they came.
+    unsafe {
+        match message {
+            // This returns once the window has been let go.
+            WM_SYSCOMMAND if wparam & COMMAND == SC_MOVE as WPARAM => {
+                MOVING.store(true, Relaxed);
+                let result = DefSubclassProc(window, message, wparam, lparam);
+                MOVING.store(false, Relaxed);
+                // The frames that were asked for meanwhile, as one.
+                RedrawWindow(window, null(), std::ptr::null_mut(), RDW_INTERNALPAINT);
+                result
+            }
+            // Tells Windows that there is nothing left to draw.
+            WM_PAINT if MOVING.load(Relaxed) => DefWindowProcW(window, message, wparam, lparam),
+            _ => DefSubclassProc(window, message, wparam, lparam),
+        }
+    }
 }
 
 /// Closing the window, also from the taskbar, reaches the app through egui. When
