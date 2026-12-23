@@ -4,11 +4,12 @@
 use std::error::Error;
 use std::f64::consts::PI;
 use std::fmt;
-use std::io;
+use std::fs::File;
+use std::io::{self, BufReader, Cursor};
 use std::path::Path;
 use std::sync::LazyLock;
 
-use crate::wav_reader;
+use crate::wav_reader::{self, Recording};
 
 /// The longest a sample can be, in seconds.
 pub const LONGEST_SAMPLE: u32 = 10;
@@ -76,7 +77,21 @@ impl fmt::Debug for Sample {
 
 impl Sample {
     pub fn read(path: &Path) -> Result<Self, SampleError> {
-        let recording = wav_reader::read(path, LONGEST_SAMPLE)?;
+        let file = File::open(path).map_err(SampleError::Unreadable)?;
+        let end = file.metadata().map_err(SampleError::Unreadable)?.len();
+        let recording = wav_reader::read(BufReader::new(file), end, LONGEST_SAMPLE)?;
+        let name = path.file_stem().unwrap_or(path.as_os_str());
+        Self::from_recording(name.to_string_lossy().into_owned(), &recording)
+    }
+
+    /// Reads the contents of a WAV file that isn't on the disk.
+    pub fn from_wav(name: String, contents: &[u8]) -> Result<Self, SampleError> {
+        let end = contents.len() as u64;
+        let recording = wav_reader::read(Cursor::new(contents), end, LONGEST_SAMPLE)?;
+        Self::from_recording(name, &recording)
+    }
+
+    fn from_recording(name: String, recording: &Recording) -> Result<Self, SampleError> {
         let mut audio = convert(&recording.audio, recording.sample_rate);
         let peak = audio.iter().fold(0.0_f64, |peak, x| peak.max(x.abs()));
         if peak < SILENCE {
@@ -84,11 +99,7 @@ impl Sample {
         }
         trim_start(&mut audio, START * peak);
         let scale = (INT24_SCALE - 1.0) / peak;
-        let name = path.file_stem().unwrap_or(path.as_os_str());
-        Ok(Self::new(
-            name.to_string_lossy().into_owned(),
-            audio.iter().map(|x| (x * scale).round()),
-        ))
+        Ok(Self::new(name, audio.iter().map(|x| (x * scale).round())))
     }
 
     /// The audio is in whole numbers of 24 bits.

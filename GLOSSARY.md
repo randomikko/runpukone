@@ -46,6 +46,10 @@ _Avoid_: Recording (for the result)
 The sound of all 8 voices: their settings and samples. A project has exactly one, shared by all its patterns.
 _Avoid_: Preset, sound bank
 
+**Ready-made kit**:
+Up to one sample for each track, which the app downloads and puts in the project's kit when the user asks. Tracks that it has no sample for get their synthesized voices.
+_Avoid_: Sample pack, preset
+
 **Send**:
 How much of a track also goes to the reverb or the delay, which all tracks share. Each track has one for each, and they are effects settings, not part of the kit.
 _Avoid_: Wet, mix

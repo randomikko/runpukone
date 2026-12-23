@@ -28,7 +28,7 @@ pub(super) struct Notice {
 
 impl App {
     /// Says what recording does, and what is playing or comes next if that isn't
-    /// on the grid. Then shows the notice, if there is one.
+    /// on the grid. Then shows how far a kit is, and the notice, if there is one.
     pub(super) fn show_status(&mut self, ui: &mut Ui) {
         let state = self.controller.state();
         match state.playing_pattern {
@@ -52,6 +52,12 @@ impl App {
             // Not "from the next bar": with a long latency, a bar that is still to
             // be heard may have been rendered already.
             ui.label(format!("Pattern {} plays next", queued + 1));
+        }
+        if let Some(progress) = self.kits.progress() {
+            ui.label(progress);
+            if ui.button("Cancel").clicked() {
+                self.kits.cancel();
+            }
         }
         self.show_notice(ui);
     }

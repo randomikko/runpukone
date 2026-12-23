@@ -1,9 +1,7 @@
 //! Reads the WAV files that samples come from, mixed down to mono.
 
-use std::fs::File;
-use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::RangeInclusive;
-use std::path::Path;
 
 use crate::sample::SampleError;
 
@@ -30,12 +28,13 @@ struct Format {
     sample_rate: u32,
 }
 
-/// Refuses a file that lasts longer than `longest` seconds before reading its
-/// sound, so that a huge one doesn't fill the memory.
-pub(crate) fn read(path: &Path, longest: u32) -> Result<Recording, SampleError> {
-    let file = File::open(path).map_err(SampleError::Unreadable)?;
-    let end = file.metadata().map_err(SampleError::Unreadable)?.len();
-    let mut file = BufReader::new(file);
+/// Reads a file of `end` bytes. Refuses one that lasts longer than `longest`
+/// seconds before reading its sound, so that a huge one doesn't fill the memory.
+pub(crate) fn read(
+    mut file: impl Read + Seek,
+    end: u64,
+    longest: u32,
+) -> Result<Recording, SampleError> {
     let mut start = [0; 12];
     fill(&mut file, &mut start, SampleError::NotWav)?;
     if &start[..4] != b"RIFF" || &start[8..] != b"WAVE" {

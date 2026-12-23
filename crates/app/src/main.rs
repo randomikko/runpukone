@@ -5,6 +5,7 @@ mod audio;
 mod dialogs;
 mod export;
 mod files;
+mod kits;
 mod modal;
 mod platform;
 mod samples;

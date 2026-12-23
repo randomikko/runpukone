@@ -24,6 +24,7 @@ use runpukone_core::{Action, Autosave, Controller, TRACKS};
 use crate::audio::AudioOutput;
 use crate::export::Exporter;
 use crate::files::{Files, Request, Surroundings};
+use crate::kits::KitLoader;
 use crate::platform::{self, quit};
 use crate::samples::{self, SampleLoader};
 use effects::EFFECTS_HEIGHT;
@@ -53,6 +54,7 @@ pub struct App {
     files: Files,
     exporter: Exporter,
     loader: SampleLoader,
+    kits: KitLoader,
     title: String,
     /// The track whose knobs are shown.
     selected: usize,
@@ -91,6 +93,7 @@ impl App {
             files: Files::new(autosave),
             exporter: Exporter::default(),
             loader: SampleLoader::default(),
+            kits: KitLoader::default(),
             title: String::new(),
             selected: 0,
             rows: [Rect::NOTHING; TRACKS],
@@ -193,6 +196,19 @@ impl App {
         self.files.is_asking() || self.exporter.is_asking() || self.loader.is_asking()
     }
 
+    /// Loads a kit that has been downloaded, or waits for a better moment.
+    fn follow_kits(&mut self, ui: &Ui) {
+        self.kits.follow_project(&self.controller);
+        if !self.kits.is_loading() {
+            return;
+        }
+        if self.editing || self.is_asking() {
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        } else if let Some(news) = self.kits.take_news(&mut self.controller, &mut self.files) {
+            self.notify(ui, news);
+        }
+    }
+
     fn follow_playback(&mut self) {
         self.controller.update(self.output.heard_frame());
         self.controller.take_hits();
@@ -286,6 +302,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.follow_playback();
+        self.follow_kits(ui);
         self.begin_edit(ui);
         self.take_drops(ui);
         // Undos, redos and requests are taken out before the widgets are drawn,

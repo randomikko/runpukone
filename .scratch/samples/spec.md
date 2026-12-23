@@ -8,7 +8,7 @@ Every voice in Runpukone is synthesized. That gives it a sound of its own, but I
 
 ## Solution
 
-Any track can play a sample, loaded from a WAV file, instead of its synthesized voice. Runpukone comes with no samples. Where I load one, it shows links to free libraries that I can download from myself.
+Any track can play a sample, loaded from a WAV file, instead of its synthesized voice. Runpukone comes with no samples. Where I load one, it offers ready-made kits, which it downloads, and shows links to free libraries that I can download from myself.
 
 ## User Stories
 
@@ -23,21 +23,32 @@ Any track can play a sample, loaded from a WAV file, instead of its synthesized 
 9. As a beat maker, I want to undo loading a sample, so that I can experiment safely.
 10. As a beat maker, I want a clear message when a file can't be loaded, and my track left untouched, so that a bad file does no harm.
 11. As a beat maker, I want my old projects to open and sound as before, so that updating is safe.
+12. As a beat maker, I want to get a small kit of samples for all tracks with one click, so that I don't have to download gigabytes and look for files.
 
 ## Decided by the user
 
-- No samples are shipped, in the repo or in the app. The user downloads them, and the app shows where.
+- No samples are shipped, in the repo or in the app.
+- The app downloads six ready-made kits when asked: five electronic and one acoustic. For anything else, it shows where the user can download samples. (Until 2026-12-23, the app was not to download anything.)
 - The project file holds the audio itself, not a path to it.
 
 ## Implementation Decisions
 
 ### Free libraries
 
-- Each track has a Sample menu: load a WAV file, go back to the synthesized voice, and the libraries, whose licence and size show on hover. Choosing one opens its page in the browser. The app itself never uses the network.
+- Each track has a Sample menu: load a WAV file, go back to the synthesized voice, and the libraries, whose licence and size show on hover. Choosing one opens its page in the browser.
 - The README has the same list.
 - To begin with, both CC0 (checked on GitHub on 2026-12-23):
   - VCSL, <https://github.com/sgossner/VCSL>: acoustic drums, 3.9 GB in all, though single files can be downloaded.
   - Stargate sample pack, <https://github.com/stargatedaw/stargate-sample-pack>: mixed drums, 188 MB.
+
+### Ready-made kits
+
+- They are in the Sample menu too, with their sizes: 0.9 to 4.1 MB. Choosing one is the only thing that makes the app use the network.
+- The files come one by one from the Stargate sample pack on GitHub, always from the same commit, so that a kit never changes.
+- A kit replaces the sound of all 8 tracks in one edit. Tracks that it has no sample for go back to their synthesized voices. Knobs of samples stay, as when one is loaded.
+- Nothing changes until all of a kit has arrived. If a file can't be had, or arrives cut off, a message says so. The download can be cancelled, and is if another project is opened.
+- The samples are kept only in the project, not in a folder, so a kit is downloaded again each time that it is chosen.
+- Downloading uses the system's own encryption and certificates.
 
 ### Samples in a project
 
@@ -88,7 +99,7 @@ Checked by hand: how samples sound, dropping a file on the real window, and the 
 
 ## Out of Scope
 
-- Shipping samples, or downloading them in the app
+- Shipping samples, or downloading others than the ready-made kits in the app
 - AIFF, FLAC and MP3
 - Several samples on a track, by velocity or in turn
 - Trimming, reversing, looping and time-stretching

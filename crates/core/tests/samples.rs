@@ -4,7 +4,8 @@ mod common;
 use common::{CLOSED_HAT, KICK, OPEN_HAT, Rig, SNARE, biggest_jump, loudness, peak};
 use runpukone_core::Action::*;
 use runpukone_core::{
-    Autosave, Export, ExportSettings, Kit, Knob, LONGEST_SAMPLE, OpenError, Project, SampleError,
+    Autosave, Export, ExportSettings, Kit, Knob, LONGEST_SAMPLE, OpenError, Project, Sample,
+    SampleError, TRACKS,
 };
 use std::f64::consts::TAU;
 use std::fs;
@@ -550,6 +551,60 @@ fn loading_and_going_back_can_be_undone() {
     assert!(name(&rig).is_none());
     rig.act(Undo);
     assert_eq!(name(&rig), loaded);
+}
+
+fn names(rig: &Rig) -> [Option<String>; TRACKS] {
+    std::array::from_fn(|track| kit(rig).sample(track).map(|sample| sample.name().into()))
+}
+
+#[test]
+fn a_kit_replaces_the_sound_of_every_track_in_one_edit() {
+    let disk = Disk::new();
+    let path = disk.sine(500.0, 0.1);
+    let contents = wav(Kind::Int24, 48_000, 1, &sine(800.0, 48_000, 0.1));
+    let mut rig = Rig::new(48_000.0);
+    // One on a track that the kit has a sample for, and one on another.
+    rig.controller.load_sample(KICK, &path).unwrap();
+    rig.controller.load_sample(SNARE, &path).unwrap();
+    let before = names(&rig);
+    let samples = std::array::from_fn(|track| {
+        let sample = Sample::from_wav(format!("New {track}"), &contents);
+        (track != SNARE).then(|| sample.unwrap())
+    });
+    rig.act(Play).controller.load_kit(samples);
+    let after = names(&rig);
+    for (track, name) in after.iter().enumerate() {
+        let expected = (track != SNARE).then(|| format!("New {track}"));
+        assert_eq!(*name, expected);
+    }
+    rig.act(Stop).act(PlayVoice { track: KICK }).render(4800);
+    assert!((pitch(&rig.left, 48_000.0) - 800.0).abs() < 1.0);
+
+    rig.act(Undo);
+    assert_eq!(names(&rig), before);
+    rig.act(Redo);
+    assert_eq!(names(&rig), after);
+}
+
+#[test]
+fn a_file_in_memory_is_read_as_one_on_the_disk_is() {
+    let disk = Disk::new();
+    let contents = wav(Kind::Int16, 44_100, 2, &sine(500.0, 44_100, 0.1));
+    let path = disk.file("Boom.wav", &contents);
+    let read = Sample::from_wav("Boom".into(), &contents).unwrap();
+    assert!(read == Sample::read(&path).unwrap());
+    let bad = Sample::from_wav("Boom".into(), b"404: Not Found");
+    assert!(matches!(bad, Err(SampleError::NotWav)));
+}
+
+#[test]
+fn another_project_has_another_number() {
+    let mut rig = Rig::new(48_000.0);
+    let first = rig.controller.project_number();
+    rig.act(ToggleMute { track: KICK }).act(Undo);
+    assert_eq!(rig.controller.project_number(), first);
+    rig.controller.new_project();
+    assert_ne!(rig.controller.project_number(), first);
 }
 
 #[test]

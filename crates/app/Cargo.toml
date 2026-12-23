@@ -10,6 +10,8 @@ cpal = "0.18"
 eframe = "0.38"
 rfd = { version = "0.17", default-features = false }
 rtrb = "0.4"
+# With the system's own encryption, which needs no C code to be compiled.
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

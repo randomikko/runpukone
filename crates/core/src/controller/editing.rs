@@ -27,6 +27,19 @@ impl Controller {
         Ok(())
     }
 
+    /// Puts a sample on every track in one edit. Tracks for which there is none
+    /// go back to their synthesized voices.
+    pub fn load_kit(&mut self, samples: [Option<Sample>; TRACKS]) {
+        for (track, sample) in samples.into_iter().enumerate() {
+            match sample {
+                Some(sample) => self.state.project.kit.load(track, Arc::new(sample)),
+                None => self.state.project.kit.set_sampled(track, None),
+            }
+            self.send_sound(track);
+        }
+        self.finish_action();
+    }
+
     /// Tells the renderer what a track now sounds like.
     pub(super) fn send_sound(&mut self, track: usize) {
         let to = self.state.project.kit.sound(track).clone();

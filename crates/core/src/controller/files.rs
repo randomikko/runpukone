@@ -41,6 +41,12 @@ impl Controller {
         Ok(())
     }
 
+    /// Changes whenever another project is opened or started, so that something
+    /// slow can tell whether it is still meant for this one.
+    pub fn project_number(&self) -> u64 {
+        self.project
+    }
+
     /// Whether the project differs from the one last saved, opened or started.
     pub fn has_unsaved_changes(&self) -> bool {
         self.saved.as_ref() != Some(&self.state.project)

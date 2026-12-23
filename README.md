@@ -12,6 +12,7 @@ I made it to have something quicker than a DAW for sketching a beat, and to lear
 - **Track lengths:** each track loops at its own length, from 1 to 16 steps, so tracks can drift against each other.
 - **Voices:** kick, snare, clap, closed and open hi-hat, tom, rimshot and cowbell, all synthesized. Each has level, pan, tune, decay and one or two controls of its own.
 - **Samples:** any track can play a WAV file instead. The project keeps the sound, so you can move or delete the file.
+- **Kits:** six ready-made kits of samples, downloaded with one click.
 - **Patterns:** a pattern you choose during playback starts at the end of the bar. You can also edit one pattern while another plays.
 - **Live recording:** tap in a beat on the keyboard, and your hits snap to the nearest step.
 - **Effects:** a reverb and a tempo-synced delay with a send from each track, then drive and a limiter on the master.
@@ -61,7 +62,11 @@ Click a step to turn it on or off, and drag it up or down to set its value. Doub
 
 ## Free samples
 
-Runpukone comes with no samples. These libraries are free for any use (CC0), and the app's Sample menu links to them too:
+Runpukone comes with no samples, but it can download six kits. Choose Sample > Get a kit for all tracks, and it puts a sample on each track. If a kit has none for a track, the synthesized voice plays there. A kit is 1 to 4 MB, and undo brings back the sounds you had.
+
+The kits come from the Stargate sample pack on GitHub. The app uses the network only when you choose one.
+
+These libraries have much more. They are free for any use (CC0), as the kits are, and the Sample menu links to them too:
 
 - [Stargate sample pack](https://github.com/stargatedaw/stargate-sample-pack): drums of all kinds, 188 MB.
 - [VCSL](https://github.com/sgossner/VCSL): acoustic drums and much more, 3.9 GB. You can also download single files.

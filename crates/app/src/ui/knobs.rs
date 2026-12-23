@@ -4,8 +4,8 @@
 use std::ops::RangeInclusive;
 
 use eframe::egui::{
-    self, Align2, Button, Color32, CursorIcon, FontId, OpenUrl, Pos2, Rect, RichText, Role, Sense,
-    Stroke, Ui, Vec2, WidgetInfo, containers::menu::MenuButton, vec2,
+    self, Align2, Button, Color32, CursorIcon, FontId, OpenUrl, Pos2, Rect, RectAlign, RichText,
+    Role, Sense, Stroke, Tooltip, Ui, Vec2, WidgetInfo, containers::menu::MenuButton, vec2,
 };
 use runpukone_core::{Action, Knob};
 
@@ -15,6 +15,7 @@ use super::look::{
     ACCENT, CONTROL, CORNERS, GAP, LIGHT, SCALE, SURFACE, TEXT, TEXT_DIM, draw_focus,
     draw_menu_mark, draw_truncated, strong,
 };
+use crate::kits::KITS;
 use crate::samples::LIBRARIES;
 
 /// The height of [`App::track_knobs`].
@@ -77,6 +78,10 @@ impl App {
                 self.controller.apply(Action::RemoveSample { track });
             }
             ui.separator();
+            ui.add_enabled_ui(!self.kits.is_loading(), |ui| {
+                ui.menu_button("Get a kit for all tracks", |ui| self.kit_choices(ui));
+            });
+            ui.separator();
             ui.label(RichText::new("Find free samples on the web").color(TEXT_DIM));
             for library in LIBRARIES {
                 let item = ui.button(library.name).on_hover_text(library.about);
@@ -88,6 +93,22 @@ impl App {
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Sample"));
         draw_menu_mark(ui, &response);
         response.on_hover_text("Play a WAV file on this track. You can also drop one on it.");
+    }
+
+    /// The ready-made kits, which are downloaded when chosen.
+    fn kit_choices(&mut self, ui: &mut Ui) {
+        ui.set_min_width(170.0);
+        for kit in &KITS {
+            let size = RichText::new(kit.size).color(TEXT_DIM);
+            let item = ui.add(Button::new(kit.name).right_text(size));
+            // Beside the list, so that it doesn't cover the other kits.
+            let mut details = Tooltip::for_enabled(&item);
+            details.popup = details.popup.align(RectAlign::RIGHT_START);
+            details.show(|ui| ui.label(kit.details()));
+            if item.clicked() {
+                self.kits.start(kit, &self.controller, ui.ctx());
+            }
+        }
     }
 }
 
