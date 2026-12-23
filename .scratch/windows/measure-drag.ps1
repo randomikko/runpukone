@@ -28,6 +28,15 @@ public static class Drag {
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr w, IntPtr dc);
     [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr w, uint kind);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, System.Text.StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint what, uint a, ref int b, uint save);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfo")] static extern bool SetParameter(uint what, uint a, IntPtr b, uint save);
+    // Whether windows move while they are dragged, and not only once they are let go.
+    public static bool ShowsContents() { int on = 0; SystemParametersInfo(0x26, 0, ref on, 0); return on != 0; }
+    // Until the user signs out.
+    public static void ShowContents(bool on) { SetParameter(0x25, on ? 1u : 0u, IntPtr.Zero, 0); }
     static void Mouse(int dx, int dy, uint flags) {
         var i = new INPUT[1]; i[0].mouse.dx = dx; i[0].mouse.dy = dy; i[0].mouse.flags = flags;
         SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
@@ -47,12 +56,17 @@ public static class Drag {
     }
     public static string Run(IntPtr w, double seconds) {
         timeBeginPeriod(1);
-        SetWindowPos(w, IntPtr.Zero, 20, 20, 0, 0, 1 | 4);
+        SetWindowPos(w, new IntPtr(-1), 20, 20, 0, 0, 1); // on top of all
         SetForegroundWindow(w); Thread.Sleep(500);
         RECT r0, r; POINT c0, c;
         GetWindowRect(w, out r0);
         SetCursorPos(r0.L + 300, r0.T + 15); Thread.Sleep(300);
         GetCursorPos(out c0);
+        var under = GetAncestor(WindowFromPoint(c0), 2);
+        if (under != w) {
+            var title = new System.Text.StringBuilder(200); GetWindowText(under, title, 200);
+            throw new Exception("another window is in the way: " + title);
+        }
         Mouse(0, 0, 2); Thread.Sleep(50);
         var behind = new List<double>(); var places = 0; int lastX = r0.L, lastY = r0.T; int far = 0;
         var watch = Stopwatch.StartNew(); double next = 0; int i = 0;
@@ -68,6 +82,10 @@ public static class Drag {
             behind.Add(Math.Sqrt(x * x + y * y)); far = Math.Max(far, r.L - r0.L);
         }
         Mouse(0, 0, 4); Thread.Sleep(300);
+        if (far < 20) {
+            GetWindowRect(w, out r);
+            throw new Exception("the window didn't follow, and ended " + (r.L - r0.L) + " px away");
+        }
         behind.Sort();
         return string.Format("behind: median {0:0.0} px, 95% {1:0.0} px, most {2:0.0} px; {3:0} moves a second; went {4} px",
             behind[behind.Count / 2], behind[behind.Count * 95 / 100], behind.Last(), places / seconds, far);
@@ -75,6 +93,9 @@ public static class Drag {
 }
 '@
 [void][Drag]::SetProcessDpiAwarenessContext([IntPtr](-4))
+$contents = [Drag]::ShowsContents()
+"Windows showed the contents of a dragged window: $contents"
+[Drag]::ShowContents($true)
 Add-Type -AssemblyName System.Windows.Forms
 $env:RUNPUKONE_RECOVERY_FOLDER = Join-Path ([IO.Path]::GetTempPath()) "drag-$PID"
 
@@ -101,3 +122,4 @@ foreach ($arg in $args) {
         Start-Sleep 1
     }
 }
+[Drag]::ShowContents($contents)
