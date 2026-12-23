@@ -42,12 +42,28 @@ public static class Drag {
         SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
     }
     static uint Pixel(int x, int y) { var dc = GetDC(IntPtr.Zero); var c = GetPixel(dc, x, y); ReleaseDC(IntPtr.Zero, dc); return c; }
+    delegate bool Each(IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
+    // The app's window. It has hidden ones too, which .NET may take for it.
+    public static IntPtr Window(Process p) {
+        var found = IntPtr.Zero;
+        EnumWindows((w, l) => {
+            uint pid; GetWindowThreadProcessId(w, out pid);
+            var title = new System.Text.StringBuilder(200); GetWindowText(w, title, 200);
+            if (pid == p.Id && IsWindowVisible(w) && title.ToString().Contains("Runpukone")) found = w;
+            return found == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return found;
+    }
     // Milliseconds until the window is there, and until the app has drawn its background.
     public static string Start(Process p, Stopwatch watch) {
-        while (p.MainWindowHandle == IntPtr.Zero && watch.ElapsedMilliseconds < 60000) { Thread.Sleep(5); p.Refresh(); }
+        IntPtr w;
+        while ((w = Window(p)) == IntPtr.Zero && watch.ElapsedMilliseconds < 60000) Thread.Sleep(5);
         long shown = watch.ElapsedMilliseconds; RECT r;
         while (watch.ElapsedMilliseconds < 60000) {
-            GetWindowRect(p.MainWindowHandle, out r);
+            GetWindowRect(w, out r);
             uint c = Pixel(r.L + 14, r.T + 60);
             if ((c & 255) < 40 && c != 0) break;
             Thread.Sleep(5);
@@ -114,10 +130,10 @@ foreach ($arg in $args) {
         $app = Start-Process $exe -PassThru
         "$name start $i           window after $([Drag]::Start($app, $watch))"
         Start-Sleep 2
-        "$name, stopped           $([Drag]::Run($app.MainWindowHandle, 3))"
+        "$name, stopped           $([Drag]::Run([Drag]::Window($app), 3))"
         [Windows.Forms.SendKeys]::SendWait(' ')
         Start-Sleep 1
-        "$name, playing           $([Drag]::Run($app.MainWindowHandle, 3))"
+        "$name, playing           $([Drag]::Run([Drag]::Window($app), 3))"
         Stop-Process $app
         Start-Sleep 1
     }
