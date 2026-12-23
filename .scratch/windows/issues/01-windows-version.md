@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] What the Mac and Windows do differently is in one module, `platform`
 - [x] It compiles for Windows without warnings, and the Mac tests still pass
-- [ ] The tests pass on Windows
-- [ ] The app starts on Windows, and its window fits on a small screen
+- [x] The tests pass on Windows
+- [x] The app starts on Windows, and its window fits on a small screen
 - [ ] Sound plays, and moves along when the default output changes
 - [ ] Shortcuts work with Ctrl
 - [ ] Opening, saving and exporting work
@@ -20,3 +20,4 @@
 - v1 left Windows out of scope. The user asked for it on 2026-12-23.
 - GitHub's Windows computers have no sound output, so sound has to be checked by hand.
 - When the user signs out of Windows with unsaved changes, the app doesn't get to ask about them. The next start offers them back, as after a crash.
+- Released as 0.1.1. What is left has to be checked by hand on a Windows computer.
